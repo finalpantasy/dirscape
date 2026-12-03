@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>APFSContainerReference</key><string>disk1</string>
+	<key>APFSPhysicalStores</key>
+	<array>
+		<dict>
+			<key>APFSPhysicalStore</key><string>disk0s2</string>
+		</dict>
+	</array>
+	<key>APFSSnapshot</key><true/>
+	<key>APFSSnapshotName</key><string>com.apple.os.update-0E1F4A3C</string>
+	<key>APFSVolumeGroupID</key><string>5B4A7B52-3E43-4A25-9A5F-0D6F8D0A5C01</string>
+	<key>BooterDeviceIdentifier</key><string>disk0s1</string>
+	<key>BusProtocol</key><string>PCI-Express</string>
+	<key>Content</key><string>41504653-0000-11AA-AA11-00306543ECAC</string>
+	<key>DeviceBlockSize</key><integer>4096</integer>
+	<key>DeviceIdentifier</key><string>disk1s1s1</string>
+	<key>DeviceNode</key><string>/dev/disk1s1s1</string>
+	<key>Ejectable</key><false/>
+	<key>FilesystemName</key><string>APFS</string>
+	<key>FilesystemType</key><string>apfs</string>
+	<key>FilesystemUserVisibleName</key><string>APFS</string>
+	<key>FreeSpace</key><integer>141289979904</integer>
+	<key>Internal</key><true/>
+	<key>IORegistryEntryName</key><string>Macintosh HD</string>
+	<key>MountPoint</key><string>/</string>
+	<key>ParentWholeDisk</key><string>disk1</string>
+	<key>Removable</key><false/>
+	<key>RemovableMedia</key><false/>
+	<key>Size</key><integer>250790436864</integer>
+	<key>SolidState</key><true/>
+	<key>SystemImage</key><false/>
+	<key>TotalSize</key><integer>250790436864</integer>
+	<key>VirtualOrPhysical</key><string>Virtual</string>
+	<key>VolumeName</key><string>Macintosh HD</string>
+	<key>VolumeUUID</key><string>0E1F4A3C-8D2B-4E8E-9F7A-1C6C1F2B7A10</string>
+	<key>WholeDisk</key><false/>
+	<key>Writable</key><false/>
+</dict>
+</plist>

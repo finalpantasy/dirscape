@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>framework</key><string>654.40.1</string>
+	<key>images</key>
+	<array>
+		<dict>
+			<key>autodiskmount</key><true/>
+			<key>image-encrypted</key><false/>
+			<key>image-path</key><string>/private/tmp/dirscape-test/scratch.dmg</string>
+			<key>image-type</key><string>read/write disk image</string>
+			<key>removable</key><true/>
+			<key>system-entities</key>
+			<array>
+				<dict>
+					<key>content-hint</key><string>GUID_partition_scheme</string>
+					<key>dev-entry</key><string>/dev/disk5</string>
+					<key>potentially-mountable</key><false/>
+					<key>unmapped-content-hint</key><string>GUID_partition_scheme</string>
+				</dict>
+				<dict>
+					<key>content-hint</key><string>EFI</string>
+					<key>dev-entry</key><string>/dev/disk5s1</string>
+					<key>potentially-mountable</key><false/>
+				</dict>
+				<dict>
+					<key>content-hint</key><string>Apple_HFS</string>
+					<key>dev-entry</key><string>/dev/disk5s2</string>
+					<key>mount-point</key><string>/Volumes/SCRATCH</string>
+					<key>potentially-mountable</key><true/>
+					<key>volume-kind</key><string>hfs</string>
+				</dict>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

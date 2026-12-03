@@ -1,0 +1,120 @@
+# Windows detectors. `os = ["windows"]` keeps them out of other platforms.
+
+[[detector]]
+id = "windows-user-temp"
+title = "User temp file"
+os = ["windows"]
+safety = "safe"
+cost = "files in use are skipped; apps recreate what they need"
+min_bytes = 1048576
+matcher = { match = "path", path = "%LOCALAPPDATA%\\Temp", per_child = true }
+
+[[detector]]
+id = "windows-crash-dumps"
+title = "Crash dumps"
+os = ["windows"]
+safety = "safe"
+cost = "only useful for debugging a past crash"
+matcher = { match = "path", path = "%LOCALAPPDATA%\\CrashDumps" }
+
+[[detector]]
+id = "windows-update-download"
+title = "Windows Update download cache"
+os = ["windows"]
+safety = "review"
+report_only = true
+cost = "needs administrator rights; use Windows Disk Cleanup (Clean up system files)"
+matcher = { match = "path", path = "%SystemRoot%\\SoftwareDistribution\\Download" }
+
+[[detector]]
+id = "windows-system-temp"
+title = "System temp folder"
+os = ["windows"]
+safety = "review"
+report_only = true
+cost = "needs administrator rights; use Windows Disk Cleanup"
+matcher = { match = "path", path = "%SystemRoot%\\Temp" }
+
+[[detector]]
+id = "windows-old"
+title = "Previous Windows installation"
+os = ["windows"]
+safety = "review"
+report_only = true
+cost = "removes the ability to roll back Windows; use Disk Cleanup (Previous Windows installation)"
+matcher = { match = "path", path = "%SystemDrive%\\Windows.old" }
+
+[[detector]]
+id = "directx-shader-cache"
+title = "DirectX shader cache"
+os = ["windows"]
+safety = "rebuildable"
+cost = "shaders recompile the next time each game or app runs (brief stutter)"
+matcher = { match = "path", path = "%LOCALAPPDATA%\\D3DSCache" }
+
+[[detector]]
+id = "nvidia-shader-cache"
+title = "NVIDIA shader cache"
+os = ["windows"]
+safety = "rebuildable"
+cost = "shaders recompile the next time each game runs (brief stutter)"
+matcher = { match = "path", path = "%LOCALAPPDATA%\\NVIDIA\\DXCache" }
+
+[[detector]]
+id = "nvidia-gl-cache"
+title = "NVIDIA OpenGL shader cache"
+os = ["windows"]
+safety = "rebuildable"
+cost = "shaders recompile the next time each game runs (brief stutter)"
+matcher = { match = "path", path = "%LOCALAPPDATA%\\NVIDIA\\GLCache" }
+
+[[detector]]
+id = "amd-shader-cache"
+title = "AMD shader cache"
+os = ["windows"]
+safety = "rebuildable"
+cost = "shaders recompile the next time each game runs (brief stutter)"
+matcher = { match = "path", path = "%LOCALAPPDATA%\\AMD\\DxCache" }
+
+[[detector]]
+id = "steam-shader-cache"
+title = "Steam shader cache"
+os = ["windows"]
+safety = "rebuildable"
+cost = "Steam recompiles or re-downloads shaders for each game on next launch"
+matcher = { match = "path", path = "%ProgramFiles(x86)%\\Steam\\steamapps\\shadercache" }
+
+[[detector]]
+id = "docker-desktop-disk"
+title = "Docker Desktop virtual disk"
+os = ["windows"]
+safety = "review"
+report_only = true
+cost = "holds every image and volume; shrink it from Docker Desktop, never delete the file"
+matcher = { match = "file_name", pattern = "docker_data.vhdx" }
+
+[[detector]]
+id = "wsl-distro-disk"
+title = "WSL distribution virtual disk"
+os = ["windows"]
+safety = "review"
+report_only = true
+cost = "is the whole Linux filesystem; compact it with wsl --manage or Optimize-VHD, never delete the file"
+matcher = { match = "file_name", pattern = "ext4.vhdx" }
+
+[[detector]]
+id = "old-installers"
+title = "Old installer in Downloads"
+os = ["windows"]
+safety = "review"
+cost = "re-download the installer if you need it again"
+min_bytes = 1048576
+matcher = { match = "file_glob", dir = "%USERPROFILE%\\Downloads", pattern = "*.exe|*.msi|*.msix|*.appx|*.iso", min_age_days = 90 }
+
+[[detector]]
+id = "pip-cache"
+title = "pip download cache"
+os = ["windows"]
+safety = "rebuildable"
+cost = "packages are downloaded again on next install (needs network)"
+matcher = { match = "path", path = "%LOCALAPPDATA%\\pip\\Cache" }

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>BusProtocol</key><string>USB</string>
+	<key>Content</key><string>Microsoft Basic Data</string>
+	<key>DeviceBlockSize</key><integer>512</integer>
+	<key>DeviceIdentifier</key><string>disk2s2</string>
+	<key>DeviceNode</key><string>/dev/disk2s2</string>
+	<key>DiskUUID</key><string>11111111-AAAA-4BBB-8CCC-000000000002</string>
+	<key>Ejectable</key><true/>
+	<key>FilesystemName</key><string>ExFAT</string>
+	<key>FilesystemType</key><string>exfat</string>
+	<key>FilesystemUserVisibleName</key><string>ExFAT</string>
+	<key>FreeSpace</key><integer>31201837056</integer>
+	<key>Internal</key><false/>
+	<key>MountPoint</key><string>/Volumes/DATA</string>
+	<key>ParentWholeDisk</key><string>disk2</string>
+	<key>Size</key><integer>31906760704</integer>
+	<key>TotalSize</key><integer>31906760704</integer>
+	<key>VirtualOrPhysical</key><string>Physical</string>
+	<key>VolumeName</key><string>DATA</string>
+	<key>VolumeUUID</key><string>5C0D7F63-52E5-4D2C-BC15-1E4D6A1C7E10</string>
+	<key>WholeDisk</key><false/>
+	<key>Writable</key><true/>
+</dict>
+</plist>

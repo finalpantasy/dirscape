@@ -1,0 +1,9 @@
+$ ds disks
+! id              model                      size  type             style  role         volumes
+PhysicalDrive0  ST10000DM0004-1ZC101     9.1 TB  sata rotational  gpt                 D:,H:,J:,K:
+PhysicalDrive1  XPG MARS 980 BLADE       7.5 TB  nvme ssd         gpt                 A:
+PhysicalDrive2  WD_BLACK SN850X 4000GB   3.6 TB  nvme ssd         gpt                 F:
+PhysicalDrive3  WDS200T1X0E-00AFY0       1.8 TB  nvme ssd         gpt    system+boot  C:,+2 hidden
+PhysicalDrive4  OWC Express 1M2          1.9 TB  usb ssd          gpt                 E:
+PhysicalDrive5  WD easystore 264D       12.7 TB  usb rotational   gpt                 G:
+PhysicalDrive6  Seagate Expansion HDD   18.2 TB  usb unknown      gpt                 I:,EFI

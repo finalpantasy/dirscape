@@ -1,0 +1,8 @@
+$ ds search 'ext:rs size:>40kb' --in crates --sort size -n 6
+!    size  modified          path
+52.0 KB  2026-12-03 11:46  dirscape-disk\src\linux\builder.rs
+52.0 KB  2026-12-03 11:49  dirscape-disk\src\linux\inventory.rs
+52.0 KB  2026-12-03 10:41  dirscape-core\src\index.rs
+52.0 KB  2026-12-03 14:46  dirscape-cli\src\mcp.rs
+48.0 KB  2026-12-03 13:00  dirscape-tools\src\relocate.rs
+44.0 KB  2026-12-03 11:45  dirscape-disk\src\windows\builder.rs

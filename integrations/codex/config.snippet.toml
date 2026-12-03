@@ -1,0 +1,6 @@
+# Append to ~/.codex/config.toml (or a trusted project's .codex/config.toml).
+[mcp_servers.dirscape]
+command = "ds"
+args = ["mcp"]
+startup_timeout_sec = 20
+tool_timeout_sec = 60

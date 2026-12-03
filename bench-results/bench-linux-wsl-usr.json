@@ -1,0 +1,192 @@
+{
+  "generated_at": "2026-12-03T16:15:05Z",
+  "os": "linux",
+  "arch": "x86_64",
+  "dirscape_version": "0.1.0",
+  "root": "/usr",
+  "runs_per_query": 50,
+  "dirscape": {
+    "entries": 89017,
+    "allocated_bytes": 4130668544,
+    "scanner": "LinuxStatx",
+    "feed": "None",
+    "cold_index_ms": 172.581404,
+    "cold_index_ms_all": [
+      172.581404,
+      182.70861299999999,
+      172.66425099999998
+    ],
+    "warm_launch_ms": 63.56143,
+    "warm_launch_ms_all": [
+      63.56143,
+      57.521535,
+      90.822656,
+      57.976599,
+      100.564606
+    ],
+    "warm_launch_peak_rss_bytes": 17219584,
+    "idle_rss_delta_bytes": 25739264,
+    "idle_rss_bytes": 31444992,
+    "search": [
+      {
+        "query": "a",
+        "samples": 50,
+        "p50_us": 2042,
+        "p99_us": 10967,
+        "max_us": 10967,
+        "matches": 45044,
+        "engine_p50_us": 1992,
+        "error": null
+      },
+      {
+        "query": "readme",
+        "samples": 50,
+        "p50_us": 814,
+        "p99_us": 6554,
+        "max_us": 6554,
+        "matches": 379,
+        "engine_p50_us": 770,
+        "error": null
+      },
+      {
+        "query": "ext:rs",
+        "samples": 50,
+        "p50_us": 729,
+        "p99_us": 23840,
+        "max_us": 23840,
+        "matches": 5,
+        "engine_p50_us": 721,
+        "error": null
+      },
+      {
+        "query": "ext:md;txt",
+        "samples": 50,
+        "p50_us": 861,
+        "p99_us": 7669,
+        "max_us": 7669,
+        "matches": 662,
+        "engine_p50_us": 818,
+        "error": null
+      },
+      {
+        "query": "*.json",
+        "samples": 50,
+        "p50_us": 857,
+        "p99_us": 5238,
+        "max_us": 5238,
+        "matches": 117,
+        "engine_p50_us": 787,
+        "error": null
+      },
+      {
+        "query": "size:>1mb",
+        "samples": 50,
+        "p50_us": 915,
+        "p99_us": 12353,
+        "max_us": 12353,
+        "matches": 926,
+        "engine_p50_us": 881,
+        "error": null
+      },
+      {
+        "query": "modified:<7d",
+        "samples": 50,
+        "p50_us": 958,
+        "p99_us": 9009,
+        "max_us": 9009,
+        "matches": 3552,
+        "engine_p50_us": 927,
+        "error": null
+      },
+      {
+        "query": "path:src ext:rs",
+        "samples": 50,
+        "p50_us": 1206,
+        "p99_us": 5281,
+        "max_us": 5281,
+        "matches": 3,
+        "engine_p50_us": 1197,
+        "error": null
+      },
+      {
+        "query": "type:dir test",
+        "samples": 50,
+        "p50_us": 831,
+        "p99_us": 19340,
+        "max_us": 19340,
+        "matches": 82,
+        "engine_p50_us": 787,
+        "error": null
+      },
+      {
+        "query": "!ext:o !ext:obj test",
+        "samples": 50,
+        "p50_us": 907,
+        "p99_us": 7184,
+        "max_us": 7184,
+        "matches": 1628,
+        "engine_p50_us": 845,
+        "error": null
+      }
+    ],
+    "search_p50_us": 911,
+    "search_p99_us": 9751
+  },
+  "competitors": [
+    {
+      "name": "plocate/locate",
+      "status": "skipped",
+      "note": "neither plocate nor locate is installed",
+      "command": "",
+      "cold_scan_ms": null,
+      "search_p50_ms": null,
+      "search_p99_ms": null,
+      "peak_rss_bytes": null
+    },
+    {
+      "name": "ncdu",
+      "status": "skipped",
+      "note": "ncdu is not installed (not on PATH)",
+      "command": "",
+      "cold_scan_ms": null,
+      "search_p50_ms": null,
+      "search_p99_ms": null,
+      "peak_rss_bytes": null
+    },
+    {
+      "name": "dust",
+      "status": "skipped",
+      "note": "dust is not installed (not on PATH)",
+      "command": "",
+      "cold_scan_ms": null,
+      "search_p50_ms": null,
+      "search_p99_ms": null,
+      "peak_rss_bytes": null
+    },
+    {
+      "name": "gdu",
+      "status": "skipped",
+      "note": "gdu is not installed (not on PATH)",
+      "command": "",
+      "cold_scan_ms": null,
+      "search_p50_ms": null,
+      "search_p99_ms": null,
+      "peak_rss_bytes": null
+    },
+    {
+      "name": "du",
+      "status": "ok",
+      "note": "full scan of the folder; output discarded",
+      "command": "/usr/bin/du -skx /usr",
+      "cold_scan_ms": 722.899769,
+      "search_p50_ms": null,
+      "search_p99_ms": null,
+      "peak_rss_bytes": 15360000
+    }
+  ],
+  "notes": [
+    "All tools ran back to back on the same warm file cache; Dirscape ran first.",
+    "Dirscape search numbers are in-process (engine + protocol); competitor numbers are whole-process times and include their start-up.",
+    "Idle memory is this process's working set after indexing, minus its working set before."
+  ]
+}

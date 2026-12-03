@@ -1,0 +1,141 @@
+{
+  "generated_at": "2026-12-03T16:31:46Z",
+  "os": "windows",
+  "arch": "x86_64",
+  "dirscape_version": "0.1.0",
+  "root": "A:\\dev\\project",
+  "runs_per_query": 30,
+  "dirscape": {
+    "entries": 174150,
+    "allocated_bytes": 67362248872,
+    "scanner": "Walk",
+    "feed": "None",
+    "cold_index_ms": 333.1614,
+    "cold_index_ms_all": [
+      352.6752,
+      466.40189999999996,
+      333.1614
+    ],
+    "warm_launch_ms": 96.75150000000001,
+    "warm_launch_ms_all": [
+      96.75150000000001,
+      79.63629999999999,
+      106.66770000000001,
+      108.116,
+      96.6254
+    ],
+    "warm_launch_peak_rss_bytes": 33931264,
+    "idle_rss_delta_bytes": 28131328,
+    "idle_rss_bytes": 36978688,
+    "search": [
+      {
+        "query": "a",
+        "samples": 30,
+        "p50_us": 3695,
+        "p99_us": 8669,
+        "max_us": 8669,
+        "matches": 124599,
+        "engine_p50_us": 3602,
+        "error": null
+      },
+      {
+        "query": "readme",
+        "samples": 30,
+        "p50_us": 531,
+        "p99_us": 2261,
+        "max_us": 2261,
+        "matches": 201,
+        "engine_p50_us": 436,
+        "error": null
+      },
+      {
+        "query": "ext:rs",
+        "samples": 30,
+        "p50_us": 1240,
+        "p99_us": 12900,
+        "max_us": 12900,
+        "matches": 10975,
+        "engine_p50_us": 1160,
+        "error": null
+      },
+      {
+        "query": "ext:md;txt",
+        "samples": 30,
+        "p50_us": 633,
+        "p99_us": 5144,
+        "max_us": 5144,
+        "matches": 1870,
+        "engine_p50_us": 566,
+        "error": null
+      },
+      {
+        "query": "*.json",
+        "samples": 30,
+        "p50_us": 4434,
+        "p99_us": 15038,
+        "max_us": 15038,
+        "matches": 40037,
+        "engine_p50_us": 4218,
+        "error": null
+      },
+      {
+        "query": "size:>1mb",
+        "samples": 30,
+        "p50_us": 922,
+        "p99_us": 4587,
+        "max_us": 4587,
+        "matches": 13640,
+        "engine_p50_us": 862,
+        "error": null
+      },
+      {
+        "query": "modified:<7d",
+        "samples": 30,
+        "p50_us": 1187,
+        "p99_us": 3221,
+        "max_us": 3221,
+        "matches": 46683,
+        "engine_p50_us": 1119,
+        "error": null
+      },
+      {
+        "query": "path:src ext:rs",
+        "samples": 30,
+        "p50_us": 2693,
+        "p99_us": 20906,
+        "max_us": 20906,
+        "matches": 10331,
+        "engine_p50_us": 2602,
+        "error": null
+      },
+      {
+        "query": "type:dir test",
+        "samples": 30,
+        "p50_us": 490,
+        "p99_us": 1190,
+        "max_us": 1190,
+        "matches": 182,
+        "engine_p50_us": 385,
+        "error": null
+      },
+      {
+        "query": "!ext:o !ext:obj test",
+        "samples": 30,
+        "p50_us": 943,
+        "p99_us": 2688,
+        "max_us": 2688,
+        "matches": 5238,
+        "engine_p50_us": 841,
+        "error": null
+      }
+    ],
+    "search_p50_us": 1170,
+    "search_p99_us": 12900
+  },
+  "competitors": [],
+  "notes": [
+    "All tools ran back to back on the same warm file cache; Dirscape ran first.",
+    "Dirscape search numbers are in-process (engine + protocol); competitor numbers are whole-process times and include their start-up.",
+    "Idle memory is this process's working set after indexing, minus its working set before."
+  ]
+}

@@ -1,0 +1,5 @@
+/target
+*.rimeidx
+/bench-results/*.tmp
+# Shows private folder names; never commit
+/docs/screens/treemap.png

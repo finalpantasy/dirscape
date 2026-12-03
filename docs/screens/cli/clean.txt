@@ -1,0 +1,5 @@
+$ ds clean .
+!    size  safety       what               deleting costs                path
+26.5 GB  rebuildable  Rust build output  rebuilds on next cargo build  target
+
+1 finding, 26.5 GB on disk

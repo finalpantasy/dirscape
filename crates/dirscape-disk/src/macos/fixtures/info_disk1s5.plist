@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>APFSContainerReference</key><string>disk1</string>
+	<key>APFSPhysicalStores</key>
+	<array>
+		<dict>
+			<key>APFSPhysicalStore</key><string>disk0s2</string>
+		</dict>
+	</array>
+	<key>APFSVolumeGroupID</key><string>5B4A7B52-3E43-4A25-9A5F-0D6F8D0A5C01</string>
+	<key>BusProtocol</key><string>PCI-Express</string>
+	<key>Content</key><string>41504653-0000-11AA-AA11-00306543ECAC</string>
+	<key>DeviceBlockSize</key><integer>4096</integer>
+	<key>DeviceIdentifier</key><string>disk1s5</string>
+	<key>DeviceNode</key><string>/dev/disk1s5</string>
+	<key>FilesystemName</key><string>APFS</string>
+	<key>FilesystemType</key><string>apfs</string>
+	<key>FreeSpace</key><integer>141289979904</integer>
+	<key>Internal</key><true/>
+	<key>MountPoint</key><string>/System/Volumes/Data</string>
+	<key>ParentWholeDisk</key><string>disk1</string>
+	<key>Size</key><integer>250790436864</integer>
+	<key>TotalSize</key><integer>250790436864</integer>
+	<key>VirtualOrPhysical</key><string>Virtual</string>
+	<key>VolumeName</key><string>Macintosh HD - Data</string>
+	<key>VolumeUUID</key><string>E3F5A7B9-3C4D-4E5F-9A6B-7C8D9E0A1B05</string>
+	<key>WholeDisk</key><false/>
+	<key>Writable</key><true/>
+</dict>
+</plist>

@@ -1,0 +1,82 @@
+{
+  "SPNVMeDataType" : [
+    {
+      "_name" : "Apple Fabric",
+      "_items" : [
+        {
+          "_name" : "APPLE SSD AP0256J",
+          "bsd_name" : "disk0",
+          "detachable_drive" : "no",
+          "device_model" : "APPLE SSD AP0256J",
+          "device_revision" : "1161.100",
+          "device_serial" : "C02H1234ABCD5678",
+          "partition_map_type" : "guid_partition_map_type",
+          "removable_media" : "no",
+          "size" : "251 GB",
+          "size_in_bytes" : 251000193024,
+          "smart_status" : "Verified",
+          "spnvme_trim_support" : "yes",
+          "volumes" : [
+            { "_name" : "EFI", "bsd_name" : "disk0s1", "iocontent" : "EFI", "size" : "210 MB", "size_in_bytes" : 209715200 },
+            { "_name" : "disk0s2", "bsd_name" : "disk0s2", "iocontent" : "Apple_APFS", "size" : "250.79 GB", "size_in_bytes" : 250790436864 }
+          ]
+        }
+      ]
+    }
+  ],
+  "SPUSBDataType" : [
+    {
+      "_name" : "USB31Bus",
+      "host_controller" : "AppleT8103USBXHCI",
+      "_items" : [
+        {
+          "_name" : "USB3.1 Hub",
+          "manufacturer" : "VIA Labs, Inc.",
+          "product_id" : "0x0817",
+          "serial_num" : "000000000HUB",
+          "vendor_id" : "0x2109",
+          "_items" : [
+            {
+              "_name" : "SanDisk 3.2Gen1",
+              "bcd_device" : "1.00",
+              "bus_power" : "900",
+              "Media" : [
+                {
+                  "_name" : "SanDisk 3.2Gen1",
+                  "bsd_name" : "disk2",
+                  "partition_map_type" : "guid_partition_map_type",
+                  "removable_media" : "yes",
+                  "size" : "64.02 GB",
+                  "size_in_bytes" : 64023257088,
+                  "volumes" : [
+                    { "_name" : "EFI", "bsd_name" : "disk2s1", "iocontent" : "EFI", "size_in_bytes" : 209715200 },
+                    { "_name" : "DATA", "bsd_name" : "disk2s2", "file_system" : "ExFAT", "iocontent" : "Microsoft Basic Data", "mount_point" : "/Volumes/DATA", "size_in_bytes" : 31906760704 }
+                  ]
+                }
+              ],
+              "manufacturer" : "SanDisk",
+              "product_id" : "0x5591",
+              "serial_num" : "0401a7b3c9d2e8f1",
+              "vendor_id" : "0x0781  (SanDisk Corporation)"
+            },
+            {
+              "_name" : "Flash Drive",
+              "bcd_device" : "2.00",
+              "Media" : [
+                {
+                  "_name" : "Generic Flash Disk",
+                  "bsd_name" : "disk3",
+                  "partition_map_type" : "guid_partition_map_type",
+                  "removable_media" : "yes",
+                  "size_in_bytes" : 32017047552
+                }
+              ],
+              "product_id" : "0x6387",
+              "vendor_id" : "0x058f  (Alcor Micro, Corp.)"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

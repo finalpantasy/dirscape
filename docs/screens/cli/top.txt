@@ -1,0 +1,12 @@
+$ ds top crates -n 8
+A:\dev\dirscape\crates: 3.6 MB in 258 files, 54 folders (on disk)
+
+!   size  share  files  path
+784 KB  21.5%     56  dirscape-disk\
+417 KB  11.4%     34  dirscape-ui\
+380 KB  10.4%     24  dirscape-sys\
+361 KB   9.9%     23  dirscape-cli\
+361 KB   9.9%     21  dirscape-core\
+260 KB   7.1%     18  dirscape-tools\
+209 KB   5.7%     12  dirscape-scan-win\
+192 KB   5.3%     13  dirscape-history\

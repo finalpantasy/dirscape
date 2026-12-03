@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>BusProtocol</key><string>USB</string>
+	<key>Content</key><string>GUID_partition_scheme</string>
+	<key>DeviceBlockSize</key><integer>512</integer>
+	<key>DeviceIdentifier</key><string>disk2</string>
+	<key>DeviceNode</key><string>/dev/disk2</string>
+	<key>Ejectable</key><true/>
+	<key>Internal</key><false/>
+	<key>IORegistryEntryName</key><string>SanDisk 3.2Gen1 Media</string>
+	<key>IOKitSize</key><integer>64023257088</integer>
+	<key>MediaName</key><string>SanDisk 3.2Gen1</string>
+	<key>ParentWholeDisk</key><string>disk2</string>
+	<key>RAIDMaster</key><false/>
+	<key>RAIDSlice</key><false/>
+	<key>Removable</key><true/>
+	<key>RemovableMedia</key><true/>
+	<key>RemovableMediaOrExternalDevice</key><true/>
+	<key>SMARTStatus</key><string>Not Supported</string>
+	<key>SolidState</key><true/>
+	<key>TotalSize</key><integer>64023257088</integer>
+	<key>VirtualOrPhysical</key><string>Physical</string>
+	<key>WholeDisk</key><true/>
+	<key>Writable</key><true/>
+	<key>DiskUUID</key><string>11111111-AAAA-4BBB-8CCC-000000000000</string>
+</dict>
+</plist>

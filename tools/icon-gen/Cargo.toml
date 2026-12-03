@@ -1,0 +1,16 @@
+[package]
+name = "dirscape-icon-gen"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Generates the Dirscape icon (SVG, PNG sizes, ICO) and the social banner."
+
+# Not part of the main workspace: it pulls in an SVG renderer the app does not need.
+[workspace]
+
+[dependencies]
+resvg = "0.45"
+ico = "0.4"
+
+[profile.release]
+opt-level = 3

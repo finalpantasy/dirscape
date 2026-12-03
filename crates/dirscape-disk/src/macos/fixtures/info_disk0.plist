@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>AESHardware</key><false/>
+	<key>APFSPhysicalStores</key><array/>
+	<key>Content</key><string>GUID_partition_scheme</string>
+	<key>DeviceBlockSize</key><integer>4096</integer>
+	<key>DeviceIdentifier</key><string>disk0</string>
+	<key>DeviceNode</key><string>/dev/disk0</string>
+	<key>DeviceTreePath</key><string>IODeviceTree:/PCI0@0/RP05@1C,4/IOPP/SSD0@0</string>
+	<key>Ejectable</key><false/>
+	<key>EjectableMediaAutomaticUnderSoftwareControl</key><false/>
+	<key>EjectableOnly</key><false/>
+	<key>Internal</key><true/>
+	<key>IORegistryEntryName</key><string>APPLE SSD AP0256J Media</string>
+	<key>IOKitSize</key><integer>251000193024</integer>
+	<key>MediaName</key><string>APPLE SSD AP0256J</string>
+	<key>MediaType</key><string>Generic</string>
+	<key>OSInternalMedia</key><false/>
+	<key>ParentWholeDisk</key><string>disk0</string>
+	<key>RAIDMaster</key><false/>
+	<key>RAIDSlice</key><false/>
+	<key>Removable</key><false/>
+	<key>RemovableMedia</key><false/>
+	<key>RemovableMediaOrExternalDevice</key><false/>
+	<key>SMARTStatus</key><string>Verified</string>
+	<key>SolidState</key><true/>
+	<key>SupportsGlobalPermissionsDisable</key><false/>
+	<key>SystemImage</key><false/>
+	<key>TotalSize</key><integer>251000193024</integer>
+	<key>VirtualOrPhysical</key><string>Physical</string>
+	<key>WholeDisk</key><true/>
+	<key>Writable</key><true/>
+	<key>WritableMedia</key><true/>
+	<key>WritableVolume</key><false/>
+	<key>BusProtocol</key><string>PCI-Express</string>
+	<key>DiskUUID</key><string>0D5F8B6E-0A41-4E2D-8B63-6C13D77E4A01</string>
+</dict>
+</plist>

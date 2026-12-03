@@ -1,0 +1,79 @@
+[package]
+name = "dirscape-ui"
+description = "Dirscape frosted-glass UI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "dirscape-ui"
+path = "src/main.rs"
+
+[dependencies]
+dirscape-core.workspace = true
+dirscape-sys.workspace = true
+dirscape-proto.workspace = true
+dirscape-svc.workspace = true
+dirscape-disk.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+crossbeam-channel.workspace = true
+
+winit = { version = "0.30", default-features = true }
+wgpu = "30"
+glyphon = "0.12"
+raw-window-handle = "0.6"
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "0.4"
+image = { version = "0.25", default-features = false, features = [
+  "png",
+  "jpeg",
+  "gif",
+  "webp",
+  "bmp",
+] }
+global-hotkey = "0.11"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+tray-icon = { version = "0.28", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_UI_Controls",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_System_Registry",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSString", "NSObject"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+  "std",
+  "NSView",
+  "NSWindow",
+  "NSResponder",
+  "NSVisualEffectView",
+  "NSColor",
+  "NSGraphics",
+  "NSApplication",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.14", default-features = true }
+wayland-client = { version = "0.31", features = [] }
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-protocols-plasma = { version = "0.3", features = ["client"] }
+ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[build-dependencies]
+winresource = "0.1"

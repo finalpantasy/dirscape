@@ -1,0 +1,7 @@
+$ ds search 'ext:rs size:>40kb' --in crates --sort size -n 4 --agent
+dirscape-disk\src\linux\builder.rs	52K	2026-12-03
+dirscape-disk\src\linux\inventory.rs	52K	2026-12-03
+dirscape-core\src\index.rs	52K	2026-12-03
+dirscape-cli\src\mcp.rs	52K	2026-12-03
+9 matches; +5 more: --offset 4
+# 14x to 125x fewer tokens than find, du and ls on the same questions

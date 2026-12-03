@@ -1,0 +1,91 @@
+# Linux detectors.
+
+[[detector]]
+id = "user-cache"
+title = "App cache"
+os = ["linux"]
+safety = "review"
+cost = "the app rebuilds its cache; it may start or load more slowly once"
+min_bytes = 10485760
+matcher = { match = "path", path = "~/.cache", per_child = true }
+
+[[detector]]
+id = "journald-logs"
+title = "systemd journal"
+os = ["linux"]
+safety = "review"
+report_only = true
+cost = "needs root; trim with journalctl --vacuum-size=500M"
+matcher = { match = "path", path = "/var/log/journal" }
+
+[[detector]]
+id = "flatpak-system-runtimes"
+title = "Flatpak runtimes (system)"
+os = ["linux"]
+safety = "review"
+report_only = true
+cost = "remove the unused ones with flatpak uninstall --unused"
+matcher = { match = "path", path = "/var/lib/flatpak/runtime" }
+
+[[detector]]
+id = "flatpak-user-runtimes"
+title = "Flatpak runtimes (user)"
+os = ["linux"]
+safety = "review"
+report_only = true
+cost = "remove the unused ones with flatpak uninstall --unused"
+matcher = { match = "path", path = "~/.local/share/flatpak/runtime" }
+
+[[detector]]
+id = "apt-package-cache"
+title = "apt package cache"
+os = ["linux"]
+safety = "safe"
+report_only = true
+cost = "needs root; clear with sudo apt clean"
+matcher = { match = "path", path = "/var/cache/apt/archives" }
+
+[[detector]]
+id = "dnf-package-cache"
+title = "dnf package cache"
+os = ["linux"]
+safety = "safe"
+report_only = true
+cost = "needs root; clear with sudo dnf clean all"
+matcher = { match = "path", path = "/var/cache/dnf" }
+
+[[detector]]
+id = "pacman-package-cache"
+title = "pacman package cache"
+os = ["linux"]
+safety = "safe"
+report_only = true
+cost = "needs root; clear with sudo paccache -r"
+matcher = { match = "path", path = "/var/cache/pacman/pkg" }
+
+[[detector]]
+id = "docker-data"
+title = "Docker images and volumes"
+os = ["linux"]
+safety = "review"
+report_only = true
+cost = "needs root; prune with docker system prune, never delete by hand"
+matcher = { match = "path", path = "/var/lib/docker" }
+
+[[detector]]
+id = "desktop-trash"
+title = "Desktop trash"
+os = ["linux"]
+safety = "review"
+report_only = true
+cost = "empty it from your file manager"
+matcher = { match = "path", path = "~/.local/share/Trash" }
+
+[[detector]]
+id = "old-installers-linux"
+title = "Old installer in Downloads"
+os = ["linux"]
+safety = "review"
+cost = "re-download the package if you need it again"
+min_bytes = 1048576
+matcher = { match = "file_glob", dir = "~/Downloads", pattern = "*.deb|*.rpm|*.AppImage|*.iso", min_age_days = 90 }

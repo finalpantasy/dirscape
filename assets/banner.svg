@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640">
+<defs>
+  <linearGradient id="bgg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#0b1330"/><stop offset="1" stop-color="#050916"/>
+  </linearGradient>
+  <radialGradient id="glow" cx="0.28" cy="0.5" r="0.5">
+    <stop offset="0" stop-color="#3d8bff" stop-opacity="0.35"/><stop offset="1" stop-color="#3d8bff" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+<rect width="1280" height="640" fill="url(#bgg)"/>
+<rect x="803.5" y="-37.0" width="513.5" height="714.0" rx="10" fill="#5aa2ff" fill-opacity="0.018"/><rect x="-37.0" y="408.0" width="834.5" height="269.0" rx="10" fill="#5aa2ff" fill-opacity="0.024"/><rect x="-37.0" y="-37.0" width="315.1" height="439.0" rx="10" fill="#5aa2ff" fill-opacity="0.030"/><rect x="284.1" y="-37.0" width="513.5" height="164.0" rx="10" fill="#5aa2ff" fill-opacity="0.036"/><rect x="605.1" y="133.0" width="192.4" height="269.0" rx="10" fill="#5aa2ff" fill-opacity="0.042"/><rect x="284.1" y="302.9" width="315.1" height="99.0" rx="10" fill="#5aa2ff" fill-opacity="0.048"/><rect x="284.1" y="133.0" width="116.6" height="164.0" rx="10" fill="#5aa2ff" fill-opacity="0.054"/><rect x="406.7" y="133.0" width="192.4" height="58.9" rx="10" fill="#5aa2ff" fill-opacity="0.060"/><rect x="529.3" y="197.9" width="69.8" height="99.0" rx="10" fill="#5aa2ff" fill-opacity="0.066"/><rect x="406.7" y="262.8" width="116.6" height="34.1" rx="10" fill="#5aa2ff" fill-opacity="0.072"/><rect x="406.7" y="197.9" width="40.8" height="58.9" rx="10" fill="#5aa2ff" fill-opacity="0.078"/><rect x="453.5" y="197.9" width="69.8" height="58.9" rx="10" fill="#5aa2ff" fill-opacity="0.084"/>
+<rect width="1280" height="640" fill="url(#glow)"/>
+<g transform="translate(70 100) scale(0.43)"><defs>
+  <linearGradient id="b-back" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#3d9bf0"/><stop offset="1" stop-color="#0f5fc0"/>
+  </linearGradient>
+  <linearGradient id="b-front" x1="0" y1="0" x2="0.6" y2="1">
+    <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfe3fa"/>
+  </linearGradient>
+  <linearGradient id="b-edge" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity="0.9"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <clipPath id="b-hole"><path d="M 290 490 L 646 490 A 148 148 0 0 1 646 786 L 290 786 Q 262 786 262 758 L 262 518 Q 262 490 290 490 Z"/></clipPath>
+  <linearGradient id="b-recess" x1="0" x2="0" gradientUnits="userSpaceOnUse" y1="490" y2="560"><stop offset="0" stop-color="#062a5c" stop-opacity="0.38"/><stop offset="1" stop-color="#062a5c" stop-opacity="0"/></linearGradient>
+  <clipPath id="b-inside"><path d="M 176 232 L 392 232 Q 420 232 440 252 L 476 288 L 848 288 Q 912 288 912 352 L 912 808 Q 912 872 848 872 L 176 872 Q 112 872 112 808 L 112 296 Q 112 232 176 232 Z"/></clipPath>
+  <filter id="b-lift" x="-10%" y="-10%" width="120%" height="130%">
+    <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#06214d" flood-opacity="0.35"/>
+  </filter>
+  <linearGradient id="b-t0" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#ffc83d"/><stop offset="1" stop-color="#f7a21b"/></linearGradient><linearGradient id="b-t1" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#ff8a3d"/><stop offset="1" stop-color="#e8590c"/></linearGradient><linearGradient id="b-t2" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#4fd1e8"/><stop offset="1" stop-color="#1ba3c6"/></linearGradient><linearGradient id="b-t3" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#b18cf0"/><stop offset="1" stop-color="#7a52cc"/></linearGradient>
+</defs>
+<path d="M 176 232 L 392 232 Q 420 232 440 252 L 476 288 L 848 288 Q 912 288 912 352 L 912 808 Q 912 872 848 872 L 176 872 Q 112 872 112 808 L 112 296 Q 112 232 176 232 Z" fill="url(#b-back)"/>
+<g clip-path="url(#b-inside)"><rect x="196" y="318" width="300" height="520" rx="34" fill="url(#b-t0)"/><rect x="512" y="330" width="300" height="250" rx="34" fill="url(#b-t1)"/><rect x="512" y="596" width="160" height="230" rx="34" fill="url(#b-t2)"/><rect x="688" y="596" width="128" height="230" rx="34" fill="url(#b-t3)"/></g>
+<g filter="url(#b-lift)">
+  <path d="M 172 372 L 646 372 A 266 266 0 0 1 646 904 L 172 904 Q 112 904 112 844 L 112 432 Q 112 372 172 372 Z M 290 490 L 646 490 A 148 148 0 0 1 646 786 L 290 786 Q 262 786 262 758 L 262 518 Q 262 490 290 490 Z" fill-rule="evenodd" fill="url(#b-front)" fill-opacity="0.93"/>
+</g>
+<g clip-path="url(#b-hole)"><rect x="0" y="0" width="1024" height="1024" fill="url(#b-recess)"/></g>
+<path d="M 172 372 L 646 372 A 266 266 0 0 1 646 904 L 172 904 Q 112 904 112 844 L 112 432 Q 112 372 172 372 Z M 290 490 L 646 490 A 148 148 0 0 1 646 786 L 290 786 Q 262 786 262 758 L 262 518 Q 262 490 290 490 Z" fill-rule="evenodd" fill="none" stroke="url(#b-edge)" stroke-width="6"/></g>
+<g font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" fill="#f4f6fa">
+  <text x="560" y="270" font-size="112" font-weight="700" letter-spacing="-2">Dirscape</text>
+  <text x="564" y="340" font-size="34" fill="#b9c0cd">See where your disk space went.</text>
+  <text x="564" y="386" font-size="34" fill="#b9c0cd">Find any file in milliseconds.</text>
+  <text x="564" y="470" font-size="24" fill="#7fb6ff" letter-spacing="1">WINDOWS  ·  MACOS  ·  LINUX  ·  CLI  ·  MCP</text>
+</g>
+</svg>

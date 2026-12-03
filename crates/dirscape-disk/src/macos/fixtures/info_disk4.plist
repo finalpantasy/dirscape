@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>BusProtocol</key><string>Unknown</string>
+	<key>Content</key><string>Apple_HFS</string>
+	<key>DeviceBlockSize</key><integer>512</integer>
+	<key>DeviceIdentifier</key><string>disk4</string>
+	<key>DeviceNode</key><string>/dev/disk4</string>
+	<key>Ejectable</key><true/>
+	<key>FilesystemName</key><string>Mac OS Extended (Journaled)</string>
+	<key>FilesystemType</key><string>hfs</string>
+	<key>FreeSpace</key><integer>31652483072</integer>
+	<key>Internal</key><false/>
+	<key>MediaName</key><string>Mirror</string>
+	<key>MountPoint</key><string>/Volumes/Mirror</string>
+	<key>ParentWholeDisk</key><string>disk4</string>
+	<key>RAIDMaster</key><true/>
+	<key>RAIDSetMembers</key><array><string>disk2s3</string><string>disk3s2</string></array>
+	<key>Size</key><integer>31793524736</integer>
+	<key>SolidState</key><true/>
+	<key>TotalSize</key><integer>31793524736</integer>
+	<key>VirtualOrPhysical</key><string>Virtual</string>
+	<key>VolumeName</key><string>Mirror</string>
+	<key>VolumeUUID</key><string>9A1B2C3D-4E5F-4A6B-8C7D-0E1F2A3B4C11</string>
+	<key>WholeDisk</key><true/>
+	<key>Writable</key><true/>
+</dict>
+</plist>

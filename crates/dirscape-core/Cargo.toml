@@ -1,0 +1,25 @@
+[package]
+name = "dirscape-core"
+description = "Platform-neutral engine contracts and reference index for Dirscape"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+postcard.workspace = true
+memchr.workspace = true
+memmap2.workspace = true
+rayon.workspace = true
+regex.workspace = true
+regex-syntax = "0.8"
+bytemuck = { version = "1.25", features = ["derive"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+serde_json.workspace = true

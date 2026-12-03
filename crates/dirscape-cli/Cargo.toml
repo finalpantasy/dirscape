@@ -1,0 +1,45 @@
+[package]
+name = "dirscape-cli"
+description = "Dirscape command line: dirscape / ds"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "dirscape"
+path = "src/main.rs"
+
+[[bin]]
+name = "ds"
+path = "src/main.rs"
+
+[dependencies]
+dirscape-core.workspace = true
+dirscape-scan.workspace = true
+dirscape-sys.workspace = true
+dirscape-proto.workspace = true
+dirscape-history.workspace = true
+dirscape-tools.workspace = true
+dirscape-agent.workspace = true
+dirscape-disk.workspace = true
+# The CLI's in-process engine is the service's engine (one implementation, same behavior).
+dirscape-svc.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
+toml.workspace = true
+thiserror.workspace = true
+clap.workspace = true
+tempfile.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_Time"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[build-dependencies]
+winresource = "0.1"

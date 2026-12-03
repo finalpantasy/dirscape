@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<title>Dirscape</title>
+<defs>
+  <linearGradient id="m-back" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#3d9bf0"/><stop offset="1" stop-color="#0f5fc0"/>
+  </linearGradient>
+  <linearGradient id="m-front" x1="0" y1="0" x2="0.6" y2="1">
+    <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfe3fa"/>
+  </linearGradient>
+  <linearGradient id="m-edge" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity="0.9"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </linearGradient>
+  <clipPath id="m-hole"><path d="M 330 522 L 646 522 A 116 116 0 0 1 646 754 L 330 754 Q 302 754 302 726 L 302 550 Q 302 522 330 522 Z"/></clipPath>
+  <linearGradient id="m-recess" x1="0" x2="0" gradientUnits="userSpaceOnUse" y1="522" y2="592"><stop offset="0" stop-color="#062a5c" stop-opacity="0.38"/><stop offset="1" stop-color="#062a5c" stop-opacity="0"/></linearGradient>
+  <clipPath id="m-inside"><path d="M 176 232 L 392 232 Q 420 232 440 252 L 476 288 L 848 288 Q 912 288 912 352 L 912 808 Q 912 872 848 872 L 176 872 Q 112 872 112 808 L 112 296 Q 112 232 176 232 Z"/></clipPath>
+  <filter id="m-lift" x="-10%" y="-10%" width="120%" height="130%">
+    <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#06214d" flood-opacity="0.35"/>
+  </filter>
+  <linearGradient id="m-t0" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#ffc83d"/><stop offset="1" stop-color="#f7a21b"/></linearGradient><linearGradient id="m-t1" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#ff8a3d"/><stop offset="1" stop-color="#e8590c"/></linearGradient>
+</defs>
+<path d="M 176 232 L 392 232 Q 420 232 440 252 L 476 288 L 848 288 Q 912 288 912 352 L 912 808 Q 912 872 848 872 L 176 872 Q 112 872 112 808 L 112 296 Q 112 232 176 232 Z" fill="url(#m-back)"/>
+<g clip-path="url(#m-inside)"><rect x="196" y="318" width="300" height="520" rx="34" fill="url(#m-t0)"/><rect x="512" y="330" width="300" height="500" rx="34" fill="url(#m-t1)"/></g>
+<g filter="url(#m-lift)">
+  <path d="M 172 372 L 646 372 A 266 266 0 0 1 646 904 L 172 904 Q 112 904 112 844 L 112 432 Q 112 372 172 372 Z M 330 522 L 646 522 A 116 116 0 0 1 646 754 L 330 754 Q 302 754 302 726 L 302 550 Q 302 522 330 522 Z" fill-rule="evenodd" fill="url(#m-front)" fill-opacity="0.93"/>
+</g>
+<g clip-path="url(#m-hole)"><rect x="0" y="0" width="1024" height="1024" fill="url(#m-recess)"/></g>
+<path d="M 172 372 L 646 372 A 266 266 0 0 1 646 904 L 172 904 Q 112 904 112 844 L 112 432 Q 112 372 172 372 Z M 330 522 L 646 522 A 116 116 0 0 1 646 754 L 330 754 Q 302 754 302 726 L 302 550 Q 302 522 330 522 Z" fill-rule="evenodd" fill="none" stroke="url(#m-edge)" stroke-width="6"/>
+</svg>

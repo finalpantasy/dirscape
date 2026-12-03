@@ -1,0 +1,67 @@
+# Cleanup detectors that apply on every OS. Data, not code: add a [[detector]] table to add one.
+# matcher kinds:
+#   dir_name   a directory with this name (and alt_names). If sibling_markers or child_markers
+#              are given, it only matches when ALL sibling_markers exist next to it, OR ANY
+#              child_marker exists inside it.
+#   path       a fixed folder (~, $VAR, ${VAR}, %VAR% expanded; * and ? allowed per component).
+#              per_child = true reports each direct child separately instead of the folder.
+#   file_glob  files in `dir` matching `pattern` (| separates alternatives), older than
+#              min_age_days. One finding per file.
+#   file_name  any file anywhere whose name matches `pattern`.
+# safety: safe | rebuildable | review.   report_only = show it, never offer to delete it.
+
+[[detector]]
+id = "rust-target"
+title = "Rust build output"
+safety = "rebuildable"
+cost = "rebuilds on next cargo build"
+matcher = { match = "dir_name", name = "target", sibling_markers = ["Cargo.toml"], child_markers = ["CACHEDIR.TAG"] }
+
+[[detector]]
+id = "node-modules"
+title = "Node.js dependencies"
+safety = "rebuildable"
+cost = "restored by npm/pnpm/yarn install (needs network)"
+matcher = { match = "dir_name", name = "node_modules" }
+
+[[detector]]
+id = "python-venv"
+title = "Python virtual environment"
+safety = "rebuildable"
+cost = "recreate with python -m venv and reinstall requirements (needs network)"
+matcher = { match = "dir_name", name = ".venv", alt_names = ["venv", "env"], child_markers = ["pyvenv.cfg"] }
+
+[[detector]]
+id = "python-pycache"
+title = "Python bytecode cache"
+safety = "safe"
+cost = "Python regenerates it on next import"
+matcher = { match = "dir_name", name = "__pycache__" }
+
+[[detector]]
+id = "python-tool-caches"
+title = "Python tool caches"
+safety = "safe"
+cost = "pytest, mypy and ruff rebuild them on next run"
+matcher = { match = "dir_name", name = ".pytest_cache", alt_names = [".mypy_cache", ".ruff_cache"] }
+
+[[detector]]
+id = "godot-import-cache"
+title = "Godot import cache"
+safety = "rebuildable"
+cost = "Godot reimports every asset the next time the project opens (can take minutes)"
+matcher = { match = "dir_name", name = ".godot", sibling_markers = ["project.godot"] }
+
+[[detector]]
+id = "cargo-registry-cache"
+title = "Cargo downloaded crates"
+safety = "rebuildable"
+cost = "crates are downloaded again on next build (needs network)"
+matcher = { match = "path", path = "~/.cargo/registry/cache" }
+
+[[detector]]
+id = "npm-cache"
+title = "npm download cache"
+safety = "rebuildable"
+cost = "packages are downloaded again on next install (needs network)"
+matcher = { match = "path", path = "~/.npm/_cacache" }

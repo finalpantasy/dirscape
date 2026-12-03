@@ -1,0 +1,31 @@
+[package]
+name = "dirscape-tools"
+description = "Cleanup detectors, duplicates, relocate, compress advisor, action log and undo for Dirscape"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+dirscape-core.workspace = true
+dirscape-proto.workspace = true
+dirscape-sys.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# `pure` keeps blake3 free of C/assembly build scripts so cross-checks need no C toolchain.
+blake3 = { workspace = true, features = ["std", "pure"] }
+toml = "0.8"
+getrandom = "0.4"
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+tempfile.workspace = true

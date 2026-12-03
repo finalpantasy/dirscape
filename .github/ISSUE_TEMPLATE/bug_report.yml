@@ -1,0 +1,46 @@
+name: Bug report
+description: Something is wrong or crashes
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you got.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Dirscape version
+      description: Output of `ds --version`
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Windows, macOS, Linux]
+    validations:
+      required: true
+  - type: input
+    id: osversion
+    attributes:
+      label: OS version and file system
+      description: For example Windows 11 24H2 NTFS, macOS 15 APFS, Ubuntu 24.04 ext4
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options: [CLI, UI, Background service, MCP server, Disk management, Cleanup tools, Other]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or output
+      render: shell

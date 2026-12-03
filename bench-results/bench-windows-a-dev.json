@@ -1,0 +1,162 @@
+{
+  "generated_at": "2026-12-03T16:32:42Z",
+  "os": "windows",
+  "arch": "x86_64",
+  "dirscape_version": "0.1.0",
+  "root": "A:\\dev",
+  "runs_per_query": 30,
+  "dirscape": {
+    "entries": 4496938,
+    "allocated_bytes": 1845208680984,
+    "scanner": "Walk",
+    "feed": "None",
+    "cold_index_ms": 10186.650500000002,
+    "cold_index_ms_all": [
+      14906.8579,
+      10186.650500000002,
+      10585.4753
+    ],
+    "warm_launch_ms": 859.1301,
+    "warm_launch_ms_all": [
+      807.242,
+      853.9117,
+      859.1301,
+      899.9403,
+      863.2161000000001
+    ],
+    "warm_launch_peak_rss_bytes": 588652544,
+    "idle_rss_delta_bytes": 537800704,
+    "idle_rss_bytes": 546635776,
+    "search": [
+      {
+        "query": "a",
+        "samples": 30,
+        "p50_us": 35182,
+        "p99_us": 41510,
+        "max_us": 41510,
+        "matches": 3040619,
+        "engine_p50_us": 34954,
+        "error": null
+      },
+      {
+        "query": "readme",
+        "samples": 30,
+        "p50_us": 5250,
+        "p99_us": 11610,
+        "max_us": 11610,
+        "matches": 5744,
+        "engine_p50_us": 5021,
+        "error": null
+      },
+      {
+        "query": "ext:rs",
+        "samples": 30,
+        "p50_us": 11044,
+        "p99_us": 12702,
+        "max_us": 12702,
+        "matches": 430293,
+        "engine_p50_us": 10916,
+        "error": null
+      },
+      {
+        "query": "ext:md;txt",
+        "samples": 30,
+        "p50_us": 7375,
+        "p99_us": 9948,
+        "max_us": 9948,
+        "matches": 57628,
+        "engine_p50_us": 7258,
+        "error": null
+      },
+      {
+        "query": "*.json",
+        "samples": 30,
+        "p50_us": 22847,
+        "p99_us": 36102,
+        "max_us": 36102,
+        "matches": 314825,
+        "engine_p50_us": 22498,
+        "error": null
+      },
+      {
+        "query": "size:>1mb",
+        "samples": 30,
+        "p50_us": 12861,
+        "p99_us": 17019,
+        "max_us": 17019,
+        "matches": 295905,
+        "engine_p50_us": 12703,
+        "error": null
+      },
+      {
+        "query": "modified:<7d",
+        "samples": 30,
+        "p50_us": 17638,
+        "p99_us": 21291,
+        "max_us": 21291,
+        "matches": 1736891,
+        "engine_p50_us": 17505,
+        "error": null
+      },
+      {
+        "query": "path:src ext:rs",
+        "samples": 30,
+        "p50_us": 59616,
+        "p99_us": 80226,
+        "max_us": 80226,
+        "matches": 314258,
+        "engine_p50_us": 59480,
+        "error": null
+      },
+      {
+        "query": "type:dir test",
+        "samples": 30,
+        "p50_us": 4663,
+        "p99_us": 8592,
+        "max_us": 8592,
+        "matches": 5947,
+        "engine_p50_us": 4396,
+        "error": null
+      },
+      {
+        "query": "!ext:o !ext:obj test",
+        "samples": 30,
+        "p50_us": 7458,
+        "p99_us": 24471,
+        "max_us": 24471,
+        "matches": 55213,
+        "engine_p50_us": 7119,
+        "error": null
+      }
+    ],
+    "search_p50_us": 12074,
+    "search_p99_us": 64778
+  },
+  "competitors": [
+    {
+      "name": "Everything (es.exe)",
+      "status": "skipped",
+      "note": "es.exe not found (install Everything and its command-line tool)",
+      "command": "",
+      "cold_scan_ms": null,
+      "search_p50_ms": null,
+      "search_p99_ms": null,
+      "peak_rss_bytes": null
+    },
+    {
+      "name": "WizTree",
+      "status": "skipped",
+      "note": "WizTree64.exe not found",
+      "command": "",
+      "cold_scan_ms": null,
+      "search_p50_ms": null,
+      "search_p99_ms": null,
+      "peak_rss_bytes": null
+    }
+  ],
+  "notes": [
+    "All tools ran back to back on the same warm file cache; Dirscape ran first.",
+    "Dirscape search numbers are in-process (engine + protocol); competitor numbers are whole-process times and include their start-up.",
+    "Idle memory is this process's working set after indexing, minus its working set before."
+  ]
+}

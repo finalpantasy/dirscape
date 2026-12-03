@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>BusProtocol</key><string>Disk Image</string>
+	<key>Content</key><string>Apple_HFS</string>
+	<key>DeviceBlockSize</key><integer>512</integer>
+	<key>DeviceIdentifier</key><string>disk5s2</string>
+	<key>DeviceNode</key><string>/dev/disk5s2</string>
+	<key>FilesystemName</key><string>Mac OS Extended (Journaled)</string>
+	<key>FilesystemType</key><string>hfs</string>
+	<key>FreeSpace</key><integer>845946880</integer>
+	<key>MountPoint</key><string>/Volumes/SCRATCH</string>
+	<key>ParentWholeDisk</key><string>disk5</string>
+	<key>Size</key><integer>864006144</integer>
+	<key>TotalSize</key><integer>864006144</integer>
+	<key>VirtualOrPhysical</key><string>Virtual</string>
+	<key>VolumeName</key><string>SCRATCH</string>
+	<key>VolumeUUID</key><string>7D8E9F0A-1B2C-4D3E-9F4A-5B6C7D8E9F12</string>
+	<key>WholeDisk</key><false/>
+	<key>Writable</key><true/>
+</dict>
+</plist>

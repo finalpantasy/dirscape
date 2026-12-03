@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>AppleRAIDSets</key>
+	<array>
+		<dict>
+			<key>AppleRAIDSetUUID</key><string>B7C1D2E3-F4A5-4B6C-8D7E-9F0A1B2C3D4E</string>
+			<key>DeviceNode</key><string>/dev/disk4</string>
+			<key>Level</key><string>Mirror</string>
+			<key>Members</key>
+			<array>
+				<dict>
+					<key>AppleRAIDMemberType</key><string>Member</string>
+					<key>AppleRAIDMemberUUID</key><string>1A2B3C4D-0001-4E5F-8A6B-7C8D9E0F1A01</string>
+					<key>DeviceIdentifier</key><string>disk2s3</string>
+					<key>MemberStatus</key><string>Online</string>
+					<key>Size</key><integer>31906760704</integer>
+				</dict>
+				<dict>
+					<key>AppleRAIDMemberType</key><string>Member</string>
+					<key>AppleRAIDMemberUUID</key><string>1A2B3C4D-0002-4E5F-8A6B-7C8D9E0F1A02</string>
+					<key>DeviceIdentifier</key><string>disk3s2</string>
+					<key>MemberStatus</key><string>Rebuilding</string>
+					<key>Size</key><integer>31807311872</integer>
+				</dict>
+			</array>
+			<key>Name</key><string>Mirror</string>
+			<key>Progress</key><real>42.5</real>
+			<key>Rebuild</key><string>manual</string>
+			<key>Size</key><integer>31793524736</integer>
+			<key>Status</key><string>Degraded</string>
+		</dict>
+	</array>
+</dict>
+</plist>

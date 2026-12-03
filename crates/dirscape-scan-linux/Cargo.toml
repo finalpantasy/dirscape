@@ -1,0 +1,22 @@
+[package]
+name = "dirscape-scan-linux"
+description = "Linux statx scanner and fanotify/inotify change feed for Dirscape"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+dirscape-core.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+rayon.workspace = true
+# Pure-Rust syscalls (linux_raw backend, no C build script): getdents64 + statx.
+rustix = { version = "1.1", default-features = false, features = ["std", "fs"] }
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,23 @@
+{
+  "name": "dirscape",
+  "displayName": "Dirscape",
+  "version": "0.1.0",
+  "description": "Instant file search and disk-space answers for agents: a skill that teaches ds, the ds MCP server, and an optional hook that suggests ds for expensive recursive listings.",
+  "author": { "name": "Dirscape" },
+  "license": "MIT",
+  "keywords": ["files", "disk-usage", "search", "mcp", "token-savings"],
+  "mcpServers": {
+    "dirscape": {
+      "command": "ds",
+      "args": ["mcp"]
+    }
+  },
+  "userConfig": {
+    "suggest_hook": {
+      "type": "boolean",
+      "title": "Suggest ds for expensive listings",
+      "description": "Adds a note when a Bash or PowerShell command would walk the disk (find /, ls -R, du -sh *, Get-ChildItem -Recurse). Never blocks a command.",
+      "default": false
+    }
+  }
+}

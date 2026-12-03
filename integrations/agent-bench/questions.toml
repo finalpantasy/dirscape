@@ -1,0 +1,78 @@
+# Agent benchmark questions for `ds bench --agent`.
+#
+# Each question has the Dirscape command and the usual shell equivalents. Placeholders:
+#   {root}  the folder being benchmarked (the harness substitutes it, quoted for the shell)
+# `ds` commands always use --agent. Shell commands are what an agent typically types first;
+# they are deliberately not tuned (no head/limit unless the idiom normally has one), because the
+# point is what the agent ends up reading. Timeout per command: 60 s (`ds bench --agent`
+# records "timeout" and the bytes read so far).
+#
+# `skip_if_missing` names a tool the shell command needs; the row is skipped when absent.
+
+[meta]
+version = 1
+default_limit = 20
+timeout_secs = 60
+
+[[question]]
+id = "largest-folders"
+question = "What are the largest folders under {root}?"
+ds = "ds top {root} --dirs -n 20 --agent"
+bash = "du -h {root} 2>/dev/null | sort -rh | head -20"
+powershell = "Get-ChildItem -LiteralPath {root} -Directory -Recurse -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ Path = $_.FullName; Bytes = (Get-ChildItem -LiteralPath $_.FullName -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum } } | Sort-Object Bytes -Descending | Select-Object -First 20"
+note = "The PowerShell form re-walks every subtree for every folder; it is what agents write, and it is quadratic."
+
+[[question]]
+id = "find-by-name"
+question = "Find files with 'config' in the name under {root}."
+ds = "ds search config --in {root} --files -n 20 --agent"
+bash = "find {root} -iname '*config*' -type f 2>/dev/null"
+powershell = "Get-ChildItem -LiteralPath {root} -Recurse -File -Filter *config* -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName"
+
+[[question]]
+id = "files-over-1gb"
+question = "Which files under {root} are larger than 1 GB?"
+ds = "ds search 'size:>1gb' --in {root} --files --sort size -n 20 --agent"
+bash = "find {root} -type f -size +1G -exec ls -lh {} + 2>/dev/null"
+powershell = "Get-ChildItem -LiteralPath {root} -Recurse -File -ErrorAction SilentlyContinue | Where-Object Length -gt 1GB | Sort-Object Length -Descending | Select-Object FullName, Length"
+
+[[question]]
+id = "grew-7-days"
+question = "What grew or appeared under {root} in the last 7 days?"
+ds = "ds diff --since 7d {root} -n 20 --agent"
+# Without snapshots the closest shell answer is the list of files modified in 7 days.
+bash = "find {root} -type f -mtime -7 -printf '%s\\t%TY-%Tm-%Td\\t%p\\n' 2>/dev/null | sort -rn"
+powershell = "Get-ChildItem -LiteralPath {root} -Recurse -File -ErrorAction SilentlyContinue | Where-Object LastWriteTime -gt (Get-Date).AddDays(-7) | Sort-Object Length -Descending | Select-Object FullName, Length, LastWriteTime"
+note = "Shell has no history, so it can only list recently modified files, not net growth."
+
+[[question]]
+id = "duplicates"
+question = "Which files in {root} are duplicates (over 1 MB)?"
+ds = "ds dupes {root} --min-size 1mb -n 20 --agent"
+bash = "find {root} -type f -size +1M -exec md5sum {} + 2>/dev/null | sort | uniq -w32 -dD"
+powershell = "Get-ChildItem -LiteralPath {root} -Recurse -File -ErrorAction SilentlyContinue | Where-Object Length -gt 1MB | Get-FileHash -ErrorAction SilentlyContinue | Group-Object Hash | Where-Object Count -gt 1 | ForEach-Object { $_.Group.Path }"
+note = "Hashes every file over 1 MB; ds groups by size first and hashes only candidates."
+
+[[question]]
+id = "node-modules-target"
+question = "List every node_modules and target folder under {root} with its size."
+ds = "ds search '(exact:node_modules | exact:target) type:dir' --in {root} --fields path,size --sort size -n 50 --agent"
+bash = "find {root} -type d \\( -name node_modules -o -name target \\) -prune -exec du -sh {} + 2>/dev/null"
+powershell = "Get-ChildItem -LiteralPath {root} -Recurse -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -in 'node_modules','target' } | ForEach-Object { [pscustomobject]@{ Path = $_.FullName; Bytes = (Get-ChildItem -LiteralPath $_.FullName -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum } }"
+
+[[question]]
+id = "newest-20"
+question = "What are the 20 most recently modified files under {root}?"
+ds = "ds search 'type:file' --in {root} --sort modified -n 20 --agent"
+bash = "find {root} -type f -printf '%T@ %p\\n' 2>/dev/null | sort -rn | head -20"
+powershell = "Get-ChildItem -LiteralPath {root} -Recurse -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 20 FullName, LastWriteTime"
+
+[[question]]
+id = "disk-health"
+question = "Summarize disk health: models, free space, SMART or wear, RAID state."
+ds = "ds disks --agent"
+# Disk tools are read-only. The shell forms need extra tools and often elevation.
+bash = "lsblk -o NAME,MODEL,SIZE,TYPE,MOUNTPOINT; df -h; cat /proc/mdstat 2>/dev/null; smartctl --scan 2>/dev/null"
+powershell = "Get-PhysicalDisk | Format-List FriendlyName, SerialNumber, MediaType, HealthStatus, OperationalStatus, Size; Get-Disk | Format-Table Number, FriendlyName, PartitionStyle, Size; Get-Volume | Format-Table DriveLetter, FileSystemLabel, FileSystem, SizeRemaining, Size"
+skip_if_missing = "lsblk"
+note = "Windows PowerShell form is the fair baseline there; the bash form is Linux only."

@@ -1,0 +1,225 @@
+{
+  "generated_at": "2026-12-03T21:42:43Z",
+  "os": "windows",
+  "arch": "x86_64",
+  "dirscape_version": "0.1.0",
+  "root": "A:\\dev",
+  "shell": "powershell",
+  "timeout_secs": 60,
+  "ds_first_run_seconds": 0.6723354,
+  "rows": [
+    {
+      "id": "largest-folders",
+      "question": "What are the largest folders under A:\\dev?",
+      "ds_command": "ds top A:\\dev --dirs -n 20 --agent",
+      "shell": "powershell",
+      "shell_command": "Get-ChildItem -LiteralPath 'A:\\dev' -Directory -Recurse -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ Path = $_.FullName; Bytes = (Get-ChildItem -LiteralPath $_.FullName -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum } } | Sort-Object Bytes -Descending | Select-Object -First 20",
+      "ds": {
+        "bytes": 722,
+        "tokens": 211,
+        "lines": 23,
+        "seconds": 0.5895333,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "sh": {
+        "bytes": 0,
+        "tokens": 0,
+        "lines": 0,
+        "seconds": 60.3089654,
+        "timed_out": true,
+        "exit": 1,
+        "skipped": null
+      },
+      "note": "The PowerShell form re-walks every subtree for every folder; it is what agents write, and it is quadratic."
+    },
+    {
+      "id": "find-by-name",
+      "question": "Find files with 'config' in the name under A:\\dev.",
+      "ds_command": "ds search config --in A:\\dev --files -n 20 --agent",
+      "shell": "powershell",
+      "shell_command": "Get-ChildItem -LiteralPath 'A:\\dev' -Recurse -File -Filter *config* -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName",
+      "ds": {
+        "bytes": 1126,
+        "tokens": 359,
+        "lines": 22,
+        "seconds": 0.5852703,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "sh": {
+        "bytes": 513972,
+        "tokens": 167166,
+        "lines": 5176,
+        "seconds": 58.3503244,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "note": null
+    },
+    {
+      "id": "files-over-1gb",
+      "question": "Which files under A:\\dev are larger than 1 GB?",
+      "ds_command": "ds search size:>1gb --in A:\\dev --files --sort size -n 20 --agent",
+      "shell": "powershell",
+      "shell_command": "Get-ChildItem -LiteralPath 'A:\\dev' -Recurse -File -ErrorAction SilentlyContinue | Where-Object Length -gt 1GB | Sort-Object Length -Descending | Select-Object FullName, Length",
+      "ds": {
+        "bytes": 2026,
+        "tokens": 641,
+        "lines": 20,
+        "seconds": 0.7910217,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "sh": {
+        "bytes": 0,
+        "tokens": 0,
+        "lines": 0,
+        "seconds": 60.5165081,
+        "timed_out": true,
+        "exit": 1,
+        "skipped": null
+      },
+      "note": null
+    },
+    {
+      "id": "grew-7-days",
+      "question": "What grew or appeared under A:\\dev in the last 7 days?",
+      "ds_command": "ds diff --since 7d A:\\dev -n 20 --agent",
+      "shell": "powershell",
+      "shell_command": "Get-ChildItem -LiteralPath 'A:\\dev' -Recurse -File -ErrorAction SilentlyContinue | Where-Object LastWriteTime -gt (Get-Date).AddDays(-7) | Sort-Object Length -Descending | Select-Object FullName, Length, LastWriteTime",
+      "ds": {
+        "bytes": 366,
+        "tokens": 101,
+        "lines": 2,
+        "seconds": 0.7115651,
+        "timed_out": false,
+        "exit": 4,
+        "skipped": null
+      },
+      "sh": {
+        "bytes": 0,
+        "tokens": 0,
+        "lines": 0,
+        "seconds": 60.5677289,
+        "timed_out": true,
+        "exit": 1,
+        "skipped": null
+      },
+      "note": "Shell has no history, so it can only list recently modified files, not net growth."
+    },
+    {
+      "id": "duplicates",
+      "question": "Which files in A:\\dev are duplicates (over 1 MB)?",
+      "ds_command": "ds dupes A:\\dev --min-size 1mb -n 20 --agent",
+      "shell": "powershell",
+      "shell_command": "Get-ChildItem -LiteralPath 'A:\\dev' -Recurse -File -ErrorAction SilentlyContinue | Where-Object Length -gt 1MB | Get-FileHash -ErrorAction SilentlyContinue | Group-Object Hash | Where-Object Count -gt 1 | ForEach-Object { $_.Group.Path }",
+      "ds": {
+        "bytes": 203,
+        "tokens": 60,
+        "lines": 1,
+        "seconds": 61.0866864,
+        "timed_out": true,
+        "exit": 1,
+        "skipped": null
+      },
+      "sh": {
+        "bytes": 0,
+        "tokens": 0,
+        "lines": 0,
+        "seconds": 63.59275,
+        "timed_out": true,
+        "exit": 1,
+        "skipped": null
+      },
+      "note": "Hashes every file over 1 MB; ds groups by size first and hashes only candidates."
+    },
+    {
+      "id": "node-modules-target",
+      "question": "List every node_modules and target folder under A:\\dev with its size.",
+      "ds_command": "ds search \"(exact:node_modules | exact:target) type:dir\" --in A:\\dev --fields path,size --sort size -n 50 --agent",
+      "shell": "powershell",
+      "shell_command": "Get-ChildItem -LiteralPath 'A:\\dev' -Recurse -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -in 'node_modules','target' } | ForEach-Object { [pscustomobject]@{ Path = $_.FullName; Bytes = (Get-ChildItem -LiteralPath $_.FullName -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum } }",
+      "ds": {
+        "bytes": 2652,
+        "tokens": 846,
+        "lines": 52,
+        "seconds": 2.0236776,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "sh": {
+        "bytes": 7832,
+        "tokens": 2372,
+        "lines": 91,
+        "seconds": 60.6290966,
+        "timed_out": true,
+        "exit": 1,
+        "skipped": null
+      },
+      "note": null
+    },
+    {
+      "id": "newest-20",
+      "question": "What are the 20 most recently modified files under A:\\dev?",
+      "ds_command": "ds search type:file --in A:\\dev --sort modified -n 20 --agent",
+      "shell": "powershell",
+      "shell_command": "Get-ChildItem -LiteralPath 'A:\\dev' -Recurse -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 20 FullName, LastWriteTime",
+      "ds": {
+        "bytes": 2389,
+        "tokens": 743,
+        "lines": 22,
+        "seconds": 0.8741889,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "sh": {
+        "bytes": 0,
+        "tokens": 0,
+        "lines": 0,
+        "seconds": 60.7419258,
+        "timed_out": true,
+        "exit": 1,
+        "skipped": null
+      },
+      "note": null
+    },
+    {
+      "id": "disk-health",
+      "question": "Summarize disk health: models, free space, SMART or wear, RAID state.",
+      "ds_command": "ds disks --agent",
+      "shell": "powershell",
+      "shell_command": "Get-PhysicalDisk | Format-List FriendlyName, SerialNumber, MediaType, HealthStatus, OperationalStatus, Size; Get-Disk | Format-Table Number, FriendlyName, PartitionStyle, Size; Get-Volume | Format-Table DriveLetter, FileSystemLabel, FileSystem, SizeRemaining, Size",
+      "ds": {
+        "bytes": 545,
+        "tokens": 155,
+        "lines": 8,
+        "seconds": 1.5386724,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "sh": {
+        "bytes": 2678,
+        "tokens": 610,
+        "lines": 78,
+        "seconds": 1.7148862,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "note": "Windows PowerShell form is the fair baseline there; the bash form is Linux only."
+    }
+  ],
+  "notes": [
+    "Tokens: average of bytes/4 and a word-based count (dirscape-agent tokens::estimate). Good for ratios, not billing.",
+    "stdout and stderr are counted together. A timed-out command's tree was killed by PID; its bytes and tokens are what it had written by then, so its row is a lower bound.",
+    "ds ran as a child process (start-up and index load included), after one unmeasured run. Shell commands are the untuned forms in questions.toml."
+  ]
+}

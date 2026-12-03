@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Containers</key>
+	<array>
+		<dict>
+			<key>APFSContainerUUID</key><string>8F4B0B8E-0A0C-4B8C-AE0A-2B9C7D1E3F40</string>
+			<key>CapacityCeiling</key><integer>250790436864</integer>
+			<key>CapacityFree</key><integer>141289979904</integer>
+			<key>ContainerReference</key><string>disk1</string>
+			<key>DesignatedPhysicalStore</key><string>disk0s2</string>
+			<key>Fusion</key><false/>
+			<key>PhysicalStores</key>
+			<array>
+				<dict>
+					<key>DeviceIdentifier</key><string>disk0s2</string>
+					<key>DiskUUID</key><string>3B1D3C80-DE7B-44B3-9A53-64E1C8FBD1A2</string>
+					<key>Size</key><integer>250790436864</integer>
+				</dict>
+			</array>
+			<key>Volumes</key>
+			<array>
+				<dict>
+					<key>APFSVolumeUUID</key><string>5B4A7B52-3E43-4A25-9A5F-0D6F8D0A5C01</string>
+					<key>CapacityInUse</key><integer>11528507392</integer>
+					<key>CapacityQuota</key><integer>0</integer>
+					<key>CapacityReserve</key><integer>0</integer>
+					<key>DeviceIdentifier</key><string>disk1s1</string>
+					<key>Encryption</key><true/>
+					<key>FileVault</key><true/>
+					<key>Locked</key><false/>
+					<key>Name</key><string>Macintosh HD</string>
+					<key>NameMapping</key><string>Case-insensitive</string>
+					<key>Roles</key><array><string>System</string></array>
+				</dict>
+				<dict>
+					<key>APFSVolumeUUID</key><string>E3F5A7B9-3C4D-4E5F-9A6B-7C8D9E0A1B05</string>
+					<key>CapacityInUse</key><integer>96571695104</integer>
+					<key>DeviceIdentifier</key><string>disk1s5</string>
+					<key>Encryption</key><true/>
+					<key>FileVault</key><true/>
+					<key>Locked</key><false/>
+					<key>Name</key><string>Macintosh HD - Data</string>
+					<key>Roles</key><array><string>Data</string></array>
+				</dict>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

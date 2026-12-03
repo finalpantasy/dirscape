@@ -1,0 +1,9 @@
+$ ds disk health
+! disk            health
+PhysicalDrive0  good via wmi (HealthStatus Healthy; reliability counters need administrator rights) (SMART detail needs administrator rights)
+PhysicalDrive1  good (temp 48C, wear 0%, 349 h on, media errors 0) via nvme-log
+PhysicalDrive2  good (temp 44C, wear 1%, 21703 h on, media errors 0) via nvme-log
+PhysicalDrive3  good (temp 31C, wear 8%, 44339 h on, media errors 0) via nvme-log
+PhysicalDrive4  good via wmi (HealthStatus Healthy; reliability counters need administrator rights)
+PhysicalDrive5  good via wmi (HealthStatus Healthy; reliability counters need administrator rights)
+PhysicalDrive6  good via wmi (HealthStatus Healthy; reliability counters need administrator rights)

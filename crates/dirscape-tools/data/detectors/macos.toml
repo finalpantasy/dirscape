@@ -1,0 +1,70 @@
+# macOS detectors.
+
+[[detector]]
+id = "xcode-derived-data"
+title = "Xcode DerivedData"
+os = ["macos"]
+safety = "rebuildable"
+cost = "Xcode rebuilds projects from scratch and reindexes (slow first build)"
+matcher = { match = "path", path = "~/Library/Developer/Xcode/DerivedData" }
+
+[[detector]]
+id = "xcode-device-support"
+title = "Xcode iOS device support"
+os = ["macos"]
+safety = "rebuildable"
+cost = "symbols are copied from each device again the next time it connects (slow first connect)"
+matcher = { match = "path", path = "~/Library/Developer/Xcode/iOS DeviceSupport" }
+
+[[detector]]
+id = "ios-simulators"
+title = "iOS simulators"
+os = ["macos"]
+safety = "review"
+report_only = true
+cost = "holds simulator apps and data; remove unused ones with xcrun simctl delete unavailable"
+matcher = { match = "path", path = "~/Library/Developer/CoreSimulator/Devices" }
+
+[[detector]]
+id = "homebrew-cache"
+title = "Homebrew download cache"
+os = ["macos"]
+safety = "rebuildable"
+cost = "bottles are downloaded again on next install (needs network); brew cleanup does the same"
+matcher = { match = "path", path = "~/Library/Caches/Homebrew" }
+
+[[detector]]
+id = "library-caches"
+title = "App cache"
+os = ["macos"]
+safety = "review"
+cost = "the app rebuilds its cache; it may launch or load more slowly once"
+min_bytes = 10485760
+matcher = { match = "path", path = "~/Library/Caches", per_child = true }
+
+[[detector]]
+id = "ios-device-backups"
+title = "iPhone and iPad backups"
+os = ["macos"]
+safety = "review"
+report_only = true
+cost = "may be the only backup of a device; manage it in Finder, never delete by hand"
+matcher = { match = "path", path = "~/Library/Application Support/MobileSync/Backup" }
+
+[[detector]]
+id = "docker-desktop-disk-mac"
+title = "Docker Desktop virtual disk"
+os = ["macos"]
+safety = "review"
+report_only = true
+cost = "holds every image and volume; shrink it from Docker Desktop, never delete the file"
+matcher = { match = "file_name", pattern = "Docker.raw" }
+
+[[detector]]
+id = "old-installers-mac"
+title = "Old installer in Downloads"
+os = ["macos"]
+safety = "review"
+cost = "re-download the installer if you need it again"
+min_bytes = 1048576
+matcher = { match = "file_glob", dir = "~/Downloads", pattern = "*.dmg|*.pkg|*.iso", min_age_days = 90 }

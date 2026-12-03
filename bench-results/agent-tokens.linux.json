@@ -1,0 +1,225 @@
+{
+  "generated_at": "2026-12-03T22:04:35Z",
+  "os": "linux",
+  "arch": "x86_64",
+  "dirscape_version": "0.1.0",
+  "root": "/usr",
+  "shell": "bash",
+  "timeout_secs": 60,
+  "ds_first_run_seconds": 0.0305223,
+  "rows": [
+    {
+      "id": "largest-folders",
+      "question": "What are the largest folders under /usr?",
+      "ds_command": "ds top /usr --dirs -n 20 --agent",
+      "shell": "bash",
+      "shell_command": "du -h '/usr' 2>/dev/null | sort -rh | head -20",
+      "ds": {
+        "bytes": 351,
+        "tokens": 98,
+        "lines": 14,
+        "seconds": 0.015364127,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "sh": {
+        "bytes": 617,
+        "tokens": 199,
+        "lines": 20,
+        "seconds": 9.497605334,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "note": "The PowerShell form re-walks every subtree for every folder; it is what agents write, and it is quadratic."
+    },
+    {
+      "id": "find-by-name",
+      "question": "Find files with 'config' in the name under /usr.",
+      "ds_command": "ds search config --in /usr --files -n 20 --agent",
+      "shell": "bash",
+      "shell_command": "find '/usr' -iname '*config*' -type f 2>/dev/null",
+      "ds": {
+        "bytes": 1071,
+        "tokens": 334,
+        "lines": 22,
+        "seconds": 0.015459511,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "sh": {
+        "bytes": 45059,
+        "tokens": 14672,
+        "lines": 766,
+        "seconds": 3.352148093,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "note": null
+    },
+    {
+      "id": "files-over-1gb",
+      "question": "Which files under /usr are larger than 1 GB?",
+      "ds_command": "ds search size:>1gb --in /usr --files --sort size -n 20 --agent",
+      "shell": "bash",
+      "shell_command": "find '/usr' -type f -size +1G -exec ls -lh {} + 2>/dev/null",
+      "ds": {
+        "bytes": 172,
+        "tokens": 49,
+        "lines": 2,
+        "seconds": 0.031379674,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "sh": {
+        "bytes": 0,
+        "tokens": 0,
+        "lines": 0,
+        "seconds": 6.431819054,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "note": null
+    },
+    {
+      "id": "grew-7-days",
+      "question": "What grew or appeared under /usr in the last 7 days?",
+      "ds_command": "ds diff --since 7d /usr -n 20 --agent",
+      "shell": "bash",
+      "shell_command": "find '/usr' -type f -mtime -7 -printf '%s\\t%TY-%Tm-%Td\\t%p\\n' 2>/dev/null | sort -rn",
+      "ds": {
+        "bytes": 325,
+        "tokens": 87,
+        "lines": 2,
+        "seconds": 0.015503476,
+        "timed_out": false,
+        "exit": 4,
+        "skipped": null
+      },
+      "sh": {
+        "bytes": 97768,
+        "tokens": 32515,
+        "lines": 1214,
+        "seconds": 6.886447457,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "note": "Shell has no history, so it can only list recently modified files, not net growth."
+    },
+    {
+      "id": "duplicates",
+      "question": "Which files in /usr are duplicates (over 1 MB)?",
+      "ds_command": "ds dupes /usr --min-size 1mb -n 20 --agent",
+      "shell": "bash",
+      "shell_command": "find '/usr' -type f -size +1M -exec md5sum {} + 2>/dev/null | sort | uniq -w32 -dD",
+      "ds": {
+        "bytes": 369,
+        "tokens": 110,
+        "lines": 8,
+        "seconds": 0.030610099,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "sh": {
+        "bytes": 0,
+        "tokens": 0,
+        "lines": 0,
+        "seconds": 60.031249882,
+        "timed_out": true,
+        "exit": null,
+        "skipped": null
+      },
+      "note": "Hashes every file over 1 MB; ds groups by size first and hashes only candidates."
+    },
+    {
+      "id": "node-modules-target",
+      "question": "List every node_modules and target folder under /usr with its size.",
+      "ds_command": "ds search \"(exact:node_modules | exact:target) type:dir\" --in /usr --fields path,size --sort size -n 50 --agent",
+      "shell": "bash",
+      "shell_command": "find '/usr' -type d \\( -name node_modules -o -name target \\) -prune -exec du -sh {} + 2>/dev/null",
+      "ds": {
+        "bytes": 240,
+        "tokens": 70,
+        "lines": 4,
+        "seconds": 0.030677154,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "sh": {
+        "bytes": 161,
+        "tokens": 56,
+        "lines": 2,
+        "seconds": 3.337690863,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "note": null
+    },
+    {
+      "id": "newest-20",
+      "question": "What are the 20 most recently modified files under /usr?",
+      "ds_command": "ds search type:file --in /usr --sort modified -n 20 --agent",
+      "shell": "bash",
+      "shell_command": "find '/usr' -type f -printf '%T@ %p\\n' 2>/dev/null | sort -rn | head -20",
+      "ds": {
+        "bytes": 1667,
+        "tokens": 547,
+        "lines": 22,
+        "seconds": 0.030570557,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "sh": {
+        "bytes": 1743,
+        "tokens": 548,
+        "lines": 20,
+        "seconds": 6.506695694,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "note": null
+    },
+    {
+      "id": "disk-health",
+      "question": "Summarize disk health: models, free space, SMART or wear, RAID state.",
+      "ds_command": "ds disks --agent",
+      "shell": "bash",
+      "shell_command": "lsblk -o NAME,MODEL,SIZE,TYPE,MOUNTPOINT; df -h; cat /proc/mdstat 2>/dev/null; smartctl --scan 2>/dev/null",
+      "ds": {
+        "bytes": 286,
+        "tokens": 75,
+        "lines": 5,
+        "seconds": 0.694572863,
+        "timed_out": false,
+        "exit": 0,
+        "skipped": null
+      },
+      "sh": {
+        "bytes": 1662,
+        "tokens": 450,
+        "lines": 31,
+        "seconds": 0.256955947,
+        "timed_out": false,
+        "exit": 127,
+        "skipped": null
+      },
+      "note": "Windows PowerShell form is the fair baseline there; the bash form is Linux only."
+    }
+  ],
+  "notes": [
+    "Tokens: average of bytes/4 and a word-based count (dirscape-agent tokens::estimate). Good for ratios, not billing.",
+    "stdout and stderr are counted together. A timed-out command's tree was killed by PID; its bytes and tokens are what it had written by then, so its row is a lower bound.",
+    "ds ran as a child process (start-up and index load included), after one unmeasured run. Shell commands are the untuned forms in questions.toml."
+  ]
+}
