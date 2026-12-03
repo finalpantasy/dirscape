@@ -301,18 +301,39 @@ fn bin_dir_for(original: &Path) -> Option<PathBuf> {
     Some(PathBuf::from(root).join("$Recycle.Bin").join(sid))
 }
 
+/// `p` with every 8.3 short component (`RUNNER~1`) expanded, as the shell records it in `$I`
+/// files. `p` itself is usually gone (it was just trashed), so the nearest existing ancestor is
+/// expanded and the rest appended unchanged.
+fn long_form(p: &Path) -> PathBuf {
+    use windows_sys::Win32::Storage::FileSystem::GetLongPathNameW;
+    let w = wide(p);
+    let mut buf = vec![0u16; 1024];
+    // SAFETY: `w` is NUL-terminated; `buf` is writable for its length.
+    let n = unsafe { GetLongPathNameW(w.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    if n > 0 && n < buf.len() {
+        use std::os::windows::ffi::OsStringExt;
+        return PathBuf::from(std::ffi::OsString::from_wide(&buf[..n]));
+    }
+    match (p.parent(), p.file_name()) {
+        (Some(parent), Some(name)) if parent != p => long_form(parent).join(name),
+        _ => p.to_path_buf(),
+    }
+}
+
 /// Search the bin of `original`'s drive for the newest `$I` record naming it. Returns the parsed
-/// record and the `$R` payload path (which must exist).
+/// record and the `$R` payload path (which must exist). Short (8.3) and long spellings match.
 fn find_in_recycle_bin(original: &Path) -> Option<(RecycleInfo, PathBuf)> {
     let dir = bin_dir_for(original)?;
-    let want = original.to_string_lossy().to_lowercase();
+    let want = long_form(original).to_string_lossy().to_lowercase();
+    let as_given = original.to_string_lossy().to_lowercase();
     let mut best: Option<(RecycleInfo, PathBuf)> = None;
     for entry in std::fs::read_dir(&dir).ok()?.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let Some(r_name) = formats::recycle_payload_name(&name) else { continue };
         let Ok(raw) = std::fs::read(entry.path()) else { continue };
         let Some(info) = formats::parse_recycle_info(&raw) else { continue };
-        if info.original.to_lowercase() != want {
+        let recorded = info.original.to_lowercase();
+        if recorded != want && recorded != as_given {
             continue;
         }
         let payload = dir.join(r_name);
@@ -431,6 +452,35 @@ mod tests {
         receipt.location = None;
         crate::trash::restore(&receipt).unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"findme");
+    }
+
+    /// CI runners put temp folders under an 8.3 name (`C:\Users\RUNNER~1\...`) while the bin
+    /// records the long name. Trashing through a short path must still restore by path.
+    #[test]
+    fn receipt_with_a_short_8dot3_path_is_found_by_original_path() {
+        use std::os::windows::ffi::OsStringExt;
+        use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+        // The system drive usually keeps 8.3 names on; A: and other data drives often do not.
+        let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        let dir = tempfile::tempdir_in(base).unwrap();
+        let long = dir.path().join("a long folder name");
+        std::fs::create_dir(&long).unwrap();
+        let w = wide(&long);
+        let mut buf = vec![0u16; 1024];
+        // SAFETY: NUL-terminated input, writable buffer of the stated length.
+        let n = unsafe { GetShortPathNameW(w.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        let short = PathBuf::from(std::ffi::OsString::from_wide(&buf[..n]));
+        if n == 0 || short == long {
+            eprintln!("8.3 names are off on this volume; skipping");
+            return;
+        }
+        let file = short.join("short-path.txt");
+        std::fs::write(&file, b"short").unwrap();
+        let mut receipt = crate::trash::trash(&file).unwrap();
+        receipt.location = None;
+        crate::trash::restore(&receipt).unwrap();
+        assert_eq!(std::fs::read(long.join("short-path.txt")).unwrap(), b"short");
+        assert_eq!(long_form(&file), long.join("short-path.txt"));
     }
 
     #[test]

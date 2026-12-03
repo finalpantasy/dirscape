@@ -330,7 +330,12 @@ fn live_pipe_dacl_has_no_everyone_entry() {
     println!("live DACL: {text}");
     let me = current_user_id().unwrap();
     assert!(text.starts_with("D:P"), "{text}");
-    assert!(text.contains(&format!(";;;{me})")) || text.contains(";;;OW)"), "{text}");
+    // SDDL writes the built-in Administrator account (RID 500, the CI runners' user) as `LA`.
+    let me_alias = me.ends_with("-500").then_some(";;;LA)");
+    assert!(
+        text.contains(&format!(";;;{me})")) || text.contains(";;;OW)") || me_alias.is_some_and(|a| text.contains(a)),
+        "{text}"
+    );
     assert!(text.contains(";;;SY)") && text.contains(";;;BA)"), "{text}");
     for forbidden in [";;;WD)", ";;;AN)", ";;;IU)", ";;;AU)", ";;;NU)", ";;;BU)"] {
         assert!(!text.contains(forbidden), "{forbidden} present in {text}");

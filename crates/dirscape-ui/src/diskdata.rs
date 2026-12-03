@@ -294,12 +294,17 @@ mod tests {
     fn the_worker_answers_and_coalesces_requests() {
         let woke = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let w2 = woke.clone();
-        let w = DiskWorker::start(demo::factory(), Arc::new(move || {
+        let mut w = DiskWorker::start(demo::factory(), Arc::new(move || {
             w2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }));
         w.request();
         let snap = w.rx.recv_timeout(std::time::Duration::from_secs(20)).unwrap().unwrap();
         assert_eq!(snap.layout.disks.len(), 6);
+        // `wake` runs just after the send, so close the request channel and join the thread
+        // before counting; reading the counter right after `recv` raced it on CI.
+        let (dead, _) = unbounded();
+        w.tx = dead;
+        w.handle.take().expect("worker thread").join().unwrap();
         assert!(woke.load(std::sync::atomic::Ordering::SeqCst) >= 1);
     }
 }

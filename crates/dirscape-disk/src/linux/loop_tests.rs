@@ -610,7 +610,10 @@ fn root_disk_is_refused_and_nothing_runs() {
     if let Some(p) = root_disk.partitions.first() {
         assert!(is_sys(&m.plan_delete_partition(&p.id)));
         assert!(is_sys(&m.plan_format(FormatTarget::Partition(p.id.clone()), FsKind::Ext4, "x", true)));
-        assert!(is_sys(&m.plan_resize_partition(&p.id, 10 * MIB)));
+        // Ask for the current size: on hosts where this partition is `/` itself, a tiny size
+        // fails the "smaller than the space in use" check first, which is not what this tests.
+        let r = m.plan_resize_partition(&p.id, p.size_bytes.max(10 * MIB));
+        assert!(is_sys(&r), "{r:?}");
     }
     // Any RAID built with the root disk among the members is refused too.
     if let Some(other) = lay.disks.iter().find(|d| d.id != root_disk.id) {

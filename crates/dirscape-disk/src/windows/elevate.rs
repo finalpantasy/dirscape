@@ -390,31 +390,78 @@ mod tests {
         assert!(name.starts_with("dirscape-elev-") && name.len() == "dirscape-elev-".len() + 32, "{name}");
         // A second folder with the same name cannot be created (nothing can be pre-planted).
         assert!(create_private_dir(&dir.0).is_err());
-        // The DACL is protected and lists exactly the user and BUILTIN\Administrators.
-        let out = Command::new(powershell_path())
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                &format!(
-                    "$a = Get-Acl -LiteralPath '{}'; '' + $a.AreAccessRulesProtected; \
-                     $a.Access | ForEach-Object {{ $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }}",
-                    dir.0.display()
-                ),
-            ])
-            .creation_flags(super::super::ffi::CREATE_NO_WINDOW)
-            .output()
-            .unwrap();
-        let text = String::from_utf8_lossy(&out.stdout);
-        let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-        assert_eq!(lines.first().copied(), Some("True"), "DACL must be protected: {text}");
-        let mut sids: Vec<&str> = lines[1..].to_vec();
+        // The DACL is protected and lists exactly the user and BUILTIN\Administrators. Read it
+        // straight from the OS as SDDL (no PowerShell: its output was empty on CI runners).
+        let text = dacl_sddl(&dir.0);
+        assert!(text.starts_with("D:P"), "DACL must be protected: {text}");
+        let me = super::super::ffi::current_user_sid().unwrap();
+        let mut sids: Vec<String> = text
+            .split(')')
+            .filter_map(|ace| ace.rsplit(';').next())
+            .filter(|s| !s.is_empty())
+            .map(|s| match s {
+                "BA" => "S-1-5-32-544".to_string(),
+                // SDDL writes the built-in Administrator account (RID 500) as `LA`.
+                "LA" if me.ends_with("-500") => me.clone(),
+                other => other.to_string(),
+            })
+            .collect();
         sids.sort();
         sids.dedup();
-        let me = super::super::ffi::current_user_sid().unwrap();
-        let mut want = vec!["S-1-5-32-544", me.as_str()];
+        let mut want = vec!["S-1-5-32-544".to_string(), me.clone()];
         want.sort();
         assert_eq!(sids, want, "only the user and Administrators: {text}");
+    }
+
+    /// The DACL of `path` in SDDL form, e.g. `D:P(A;OICI;FA;;;S-1-5-21-...)(A;OICI;FA;;;BA)`.
+    fn dacl_sddl(path: &std::path::Path) -> String {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Foundation::LocalFree;
+        use windows_sys::Win32::Security::Authorization::{
+            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW, SDDL_REVISION_1,
+            SE_FILE_OBJECT,
+        };
+        use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
+        let w: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut sd = std::ptr::null_mut();
+        // SAFETY: NUL-terminated path; the descriptor is LocalAlloc'd by the call and freed below.
+        let rc = unsafe {
+            GetNamedSecurityInfoW(
+                w.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                &mut sd,
+            )
+        };
+        assert_eq!(rc, 0, "GetNamedSecurityInfoW failed with {rc}");
+        let mut out: *mut u16 = std::ptr::null_mut();
+        // SAFETY: `sd` is the descriptor returned above.
+        let ok = unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                sd,
+                SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION,
+                &mut out,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_ne!(ok, 0, "SDDL conversion failed");
+        let mut n = 0;
+        // SAFETY: NUL-terminated string from the call above.
+        while unsafe { *out.add(n) } != 0 {
+            n += 1;
+        }
+        let text = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(out, n) });
+        // SAFETY: both were allocated with LocalAlloc by the calls above.
+        unsafe {
+            LocalFree(out.cast());
+            LocalFree(sd);
+        }
+        text
     }
 
     #[test]
