@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  html, body { margin: 0; padding: 0; background: #000; }
+  .frame { width: 1140px; height: 700px; position: relative; overflow: hidden;
+    background: linear-gradient(135deg, #1f3f8f 0%, #35307a 45%, #5a3277 75%, #7a3a74 100%); }
+  .win { position: absolute; left: 48px; top: 44px; right: 48px; bottom: 44px; border-radius: 22px;
+    background: rgba(22, 25, 34, 0.94); border: 1px solid rgba(255,255,255,0.14);
+    box-shadow: 0 30px 70px rgba(0,0,0,0.45); overflow: hidden; }
+  .bar { height: 62px; border-bottom: 1px solid rgba(255,255,255,0.08); position: relative; }
+  .tab { position: absolute; left: 16px; top: 13px; height: 38px; padding: 0 26px; border-radius: 10px;
+    background: rgba(255,255,255,0.08); color: #c9cfdb; font: 19px "Segoe UI", sans-serif; line-height: 38px; }
+  .body { position: absolute; left: 40px; right: 30px; top: 86px; height: 494px; overflow: hidden; }
+  .lines { position: absolute; left: 0; right: 0; bottom: 0; }
+  .ln { font: 18px "Cascadia Mono", Consolas, monospace; line-height: 26px; height: 26px;
+    color: #e6e9ef; white-space: pre; }
+  .dim { color: #7d8698; }
+  .ok { color: #8fd18f; }
+  .p { color: #4aa8ff; }
+  .cur { display: inline-block; width: 10px; height: 20px; background: #e6e9ef; vertical-align: -3px; }
+</style></head>
+<body>
+<div id="root"></div>
+<script>
+const SCENES = [
+  { cmd: "ds search 'ext:rlib size:>30mb' --in target --sort size -n 5", hold: 2600, out: [
+    ["dim", "   size  modified          path"],
+    ["", "69.7 MB  2026-12-03 09:20  debug\\deps\\libash-91bfa8cc95b6d83b.rlib"],
+    ["", "67.4 MB  2026-12-03 09:58  release\\deps\\libash-af32da4a1a194fa5.rlib"],
+    ["", "39.3 MB  2026-12-03 16:11  debug\\deps\\libnaga-2eba493b8f20ccf4.rlib"],
+    ["", "39.3 MB  2026-12-03 10:35  debug\\deps\\libnaga-59fa0b18fb58e89d.rlib"],
+    ["", "39.3 MB  2026-12-03 09:20  debug\\deps\\libnaga-f885a6202f26989c.rlib"],
+    ["dim", "15 matches; +10 more: --offset 5 (0.3 ms), in-process"],
+  ]},
+  { cmd: "ds organize Downloads --by type", hold: 3800, out: [
+    ["dim", "from                      to"],
+    ["", "IMG_2041.png          ->  Images\\IMG_2041.png"],
+    ["", "beach-trip-2025.jpg   ->  Images\\beach-trip-2025.jpg"],
+    ["", "budget-2026.xlsx      ->  Documents\\budget-2026.xlsx"],
+    ["", "game-setup.exe        ->  Installers\\game-setup.exe"],
+    ["", "node-v24-x64.msi      ->  Installers\\node-v24-x64.msi"],
+    ["", "notes.md              ->  Documents\\notes.md"],
+    ["", "photos-backup.zip     ->  Archives\\photos-backup.zip"],
+    ["", "podcast-ep12.mp3      ->  Audio\\podcast-ep12.mp3"],
+    ["", "quarterly-report.pdf  ->  Documents\\quarterly-report.pdf"],
+    ["", "resume.docx           ->  Documents\\resume.docx"],
+    ["", "screen-recording.mp4  ->  Videos\\screen-recording.mp4"],
+    ["", ""],
+    ["", "new folders: Images, Documents, Installers, Archives, Audio, Videos"],
+    ["", ""],
+    ["", "11 move(s), 1.7 GB"],
+    ["dim", "preview only: add --apply to move them (undo afterwards with `ds undo <id>`)"],
+  ]},
+  { cmd: "ds organize Downloads --by type --apply --yes", hold: 2600, tail: true, out: [
+    ["dim", "from                      to"],
+    ["", "IMG_2041.png          ->  Images\\IMG_2041.png"],
+    ["", "beach-trip-2025.jpg   ->  Images\\beach-trip-2025.jpg"],
+    ["", "budget-2026.xlsx      ->  Documents\\budget-2026.xlsx"],
+    ["", "game-setup.exe        ->  Installers\\game-setup.exe"],
+    ["", "node-v24-x64.msi      ->  Installers\\node-v24-x64.msi"],
+    ["", "notes.md              ->  Documents\\notes.md"],
+    ["", "photos-backup.zip     ->  Archives\\photos-backup.zip"],
+    ["", "podcast-ep12.mp3      ->  Audio\\podcast-ep12.mp3"],
+    ["", "quarterly-report.pdf  ->  Documents\\quarterly-report.pdf"],
+    ["", "resume.docx           ->  Documents\\resume.docx"],
+    ["", "screen-recording.mp4  ->  Videos\\screen-recording.mp4"],
+    ["", ""],
+    ["", "new folders: Images, Documents, Installers, Archives, Audio, Videos"],
+    ["", ""],
+    ["", "11 move(s), 1.7 GB"],
+    ["ok", "moved 11 item(s); undo with: ds undo 1796343877804792-1"],
+  ]},
+  { cmd: "ds undo 1796343877804792-1", hold: 3400, out: [
+    ["ok", "restored 11 item(s) for action 1796343877804792-1"],
+  ]},
+];
+const TAB = ["ds search", "ds organize", "ds organize", "ds undo"];
+
+// Every distinct screen, with how long it stays up.
+function states() {
+  const v = [];
+  let hist = [];
+  SCENES.forEach((s, i) => {
+    v.push({ tab: TAB[i], lines: [...hist, ["cmd", "", true]], ms: i === 0 ? 700 : 450 });
+    for (let n = 2; n < s.cmd.length; n += 2) {
+      v.push({ tab: TAB[i], lines: [...hist, ["cmd", s.cmd.slice(0, n), true]], ms: 60 });
+    }
+    v.push({ tab: TAB[i], lines: [...hist, ["cmd", s.cmd, true]], ms: 380 });
+    hist = [...hist, ["cmd", s.cmd, false], ...s.out, ["", ""]];
+    v.push({ tab: TAB[i], lines: [...hist, ["cmd", "", true]], ms: s.hold });
+  });
+  return v;
+}
+
+function esc(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+function line(l) {
+  const [k, t, cur] = l;
+  if (k === "cmd") return `<div class="ln"><span class="p">❯</span> ${esc(t)}${cur ? '<span class="cur"></span>' : ""}</div>`;
+  return `<div class="ln ${k}">${esc(t)}</div>`;
+}
+
+const q = new URLSearchParams(location.search);
+const all = states();
+if (q.has("durations")) {
+  document.getElementById("root").textContent = "DUR " + all.map(s => s.ms).join(",");
+} else {
+  const from = +q.get("from"), to = Math.min(+q.get("to"), all.length);
+  document.getElementById("root").innerHTML = all.slice(from, to).map(s =>
+    `<div class="frame"><div class="win"><div class="bar"><div class="tab">${s.tab}</div></div>` +
+    `<div class="body"><div class="lines">${s.lines.map(line).join("")}</div></div></div></div>`).join("");
+}
+</script>
+</body></html>

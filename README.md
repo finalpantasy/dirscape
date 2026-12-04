@@ -14,7 +14,7 @@ plus a fast CLI and an MCP server for AI coding agents. Written in Rust.
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational)
 ![Rust 1.89+](https://img.shields.io/badge/rust-1.89%2B-orange)
 
-[Install](#install) · [Quick start](#quick-start) · [The app](#the-app) · [CLI](#the-cli) · [AI agents](#ai-coding-agents-claude-code-codex-mcp) · [Disks](#disks-health-and-raid) · [Benchmarks](#benchmarks) · [FAQ](#faq)
+[Install](#install) · [Quick start](#quick-start) · [The app](#the-app) · [CLI](#the-cli) · [AI agents](#ai-coding-agents-claude-code-codex-antigravity-mcp) · [Disks](#disks-health-and-raid) · [Benchmarks](#benchmarks) · [FAQ](#faq)
 
 </div>
 
@@ -160,6 +160,8 @@ Every screenshot here is a real frame from the app, rendered with
 
 `ds` and `dirscape` are the same program. Every command works without the service: it indexes the
 folder you are in (or `--root`) and keeps that index for the next run.
+
+<img src="docs/screens/demo.gif" alt="ds search answering in 0.3 ms, then ds organize previewing, moving 11 downloads into type folders, and ds undo putting them back" width="760">
 
 ```sh
 ds search "report ext:pdf size:>10mb"   # find files and folders
