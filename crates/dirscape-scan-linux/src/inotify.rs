@@ -15,7 +15,7 @@
 
 use crate::fsinfo::{join_raw, name_info};
 use crate::kbuf::*;
-use crate::newtree::{NEW_TREE_BUDGET, same_entry, walk_new_tree};
+use crate::newtree::{NEW_TREE_BUDGET, racy_from, same_entry, walk_new_tree};
 use crate::queue::EventQueue;
 use crate::reader::FdReader;
 use crate::scanner::list_dir;
@@ -235,6 +235,7 @@ impl InotifyFeed {
     fn relist_against(&mut self, index: &Index, id: EntryId, dir: &Path, out: &mut Vec<FsChange>) {
         let Ok(children) = list_dir(dir) else { return };
         let mut seen: HashSet<EntryId> = HashSet::new();
+        let racy = racy_from(index);
         for (raw, mut entry, is_dir, dev) in children {
             let (name, _) = name_info(&raw);
             let real_dir = is_dir && !entry.flags.contains(EntryFlags::SYMLINK);
@@ -245,7 +246,7 @@ impl InotifyFeed {
             let was_dir = existing.and_then(|c| index.entry(c)).is_some_and(|e| e.is_dir());
             if let Some(c) = existing {
                 seen.insert(c);
-                if index.entry(c).is_some_and(|old| same_entry(&old, &entry)) {
+                if index.entry(c).is_some_and(|old| same_entry(&old, &entry, racy)) {
                     continue;
                 }
             }
@@ -424,6 +425,7 @@ impl ChangeFeed for InotifyFeed {
             | EntryFlags::MOUNT_POINT
             | EntryFlags::REPARSE_POINT
             | EntryFlags::UNREADABLE;
+        let racy = racy_from(index);
         let ids: Vec<EntryId> = index.iter_ids().collect();
         for id in ids {
             let Some(e) = index.entry(id) else { continue };
@@ -449,8 +451,10 @@ impl ChangeFeed for InotifyFeed {
             } else {
                 self.w.watch_dir(&path, info.entry.modified);
             }
-            // The index keeps whole seconds; compare at that precision or every directory relists.
-            if dirscape_core::stored_time(info.entry.modified) != e.modified {
+            // The index keeps whole seconds: compare at that precision, and re-list a directory
+            // whose stored time is in or after the scan-start second (a change later in that
+            // same second would not show).
+            if dirscape_core::stored_time(info.entry.modified) != e.modified || e.modified >= racy {
                 self.relist_against(index, id, &path, &mut pending);
             }
         }

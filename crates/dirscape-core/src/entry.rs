@@ -147,4 +147,8 @@ pub struct IndexMeta {
     pub orphans: u32,
     /// Bumped by every `compact()`; lets holders of `EntryId`s detect invalidation.
     pub generation: u32,
+    /// When the last full scan started (Micros). 0 = unknown. The index keeps whole-second
+    /// times, so a change in the same second as a stored time cannot be seen by comparing
+    /// times; a feed that reconciles by time re-checks entries stored at or after this second.
+    pub scan_started: Micros,
 }

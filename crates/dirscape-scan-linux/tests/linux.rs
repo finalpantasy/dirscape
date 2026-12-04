@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 fn scan_with(root: &Path, ctx: &ScanContext) -> dirscape_core::Result<Index> {
     let p = probe(root);
     let mut b = IndexBuilder::new(p.volume_info(VolumeId(1), root));
+    b.meta_mut().scan_started = dirscape_core::util::now_micros();
     let s = best_scanner(root, false).expect("scanner");
     s.scan(root, &mut b, ctx)?;
     b.finish()

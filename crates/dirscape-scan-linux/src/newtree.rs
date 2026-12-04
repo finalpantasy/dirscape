@@ -3,7 +3,7 @@
 
 use crate::fsinfo::{join_raw, name_info};
 use crate::scanner::list_dir;
-use dirscape_core::{Entry, EntryFlags, FsChange, Locator, RescanReason, stored_time};
+use dirscape_core::{Entry, EntryFlags, FsChange, Index, Locator, Micros, RescanReason, stored_time};
 use std::path::{Path, PathBuf};
 
 /// Most entries one new-directory walk emits before it gives up and asks for a scoped rescan.
@@ -50,13 +50,23 @@ pub(crate) fn walk_new_tree(
     }
 }
 
+/// First stored time that may hide a change made later in the same second: the start of the
+/// second the last full scan started in (0 when unknown, so every time counts).
+pub(crate) fn racy_from(index: &Index) -> Micros {
+    let s = index.meta().scan_started;
+    s - s.rem_euclid(1_000_000)
+}
+
 /// Entry and directory status are equal for index purposes (no need to re-emit). Times compare
-/// at the precision the index keeps (`stored_time`), since one side usually comes from it.
-pub(crate) fn same_entry(a: &Entry, b: &Entry) -> bool {
+/// at the precision the index keeps (`stored_time`), since one side usually comes from it, and
+/// a time at or after `racy` never counts as equal (it may hide a same-second change).
+pub(crate) fn same_entry(a: &Entry, b: &Entry, racy: Micros) -> bool {
+    let t = stored_time(a.modified);
     let mask = !EntryFlags::DELETED;
     a.logical == b.logical
         && a.allocated == b.allocated
-        && stored_time(a.modified) == stored_time(b.modified)
+        && t == stored_time(b.modified)
+        && t < racy
         && a.file_id == b.file_id
         && a.nlink == b.nlink
         && (a.flags & mask) == (b.flags & mask)
@@ -74,7 +84,10 @@ mod tests {
         let mut stored = fresh;
         stored.modified = stored_time(fresh.modified);
         assert_ne!(stored.modified, fresh.modified);
-        assert!(same_entry(&stored, &fresh));
+        let racy = stored.modified + 1_000_000;
+        assert!(same_entry(&stored, &fresh, racy));
+        // Stored at or after the scan-start second: may hide a change, never equal.
+        assert!(!same_entry(&stored, &fresh, stored.modified));
         stored.modified += 1_000_000;
         assert!(!same_entry(&stored, &fresh));
     }

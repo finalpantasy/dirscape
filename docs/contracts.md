@@ -151,7 +151,7 @@ Everything below is re-exported from the crate root (`dirscape_core::X`).
 - `VolumeInfo { id, key, root_path, label, fs: FsKind, case_sensitive, total_bytes, free_bytes }`.
   `key` is filesystem-safe lowercase (`c`, `a-dev`, `root`, `vol-1a2b3c4d`); see `scan::volume_key_from_path`.
   `root_path` is what `EntryId::ROOT` means (a mount point or any scanned directory).
-- `IndexMeta { scanned_at, scanner, cursor: ChangeCursor, orphans, generation }`.
+- `IndexMeta { scanned_at, scanner, cursor: ChangeCursor, orphans, generation, scan_started }`. `scan_started` is when the last full scan began; the index keeps whole-second times, so a feed that reconciles by time (Linux inotify attach) re-checks entries stored in or after that second.
 - Names are UTF-8. Non-Unicode OS names are converted lossily and flagged `LOSSY_NAME`; actions refuse
   to operate on a `LOSSY_NAME` entry by reconstructed path.
 
@@ -257,7 +257,7 @@ it with the parallel version (`FIND_FIRST_EX_LARGE_FETCH`, per-thread `IndexBuil
 2. `store.load()`: on `Ok(Some(index))`, `open_change_feed(root, Some(&index.meta().cursor))`;
    `Resumed` -> `feed.attach(&index)`, loop; `Reset`/`Fresh`/error/no index -> full scan.
 3. Full scan: open the feed first (`resume = None`) so changes during the scan are buffered; run
-   `choose_scanner(..).scan(root, &mut builder, &ctx)`; `builder.finish()`; set `meta.scanned_at`,
+   `choose_scanner(..).scan(root, &mut builder, &ctx)`; `builder.finish()`; set `meta.scan_started` (taken before the scan), `meta.scanned_at`,
    `meta.scanner`, `meta.cursor = feed.current_cursor()` as captured at step "open feed"; `feed.attach(&index)`;
    `store.save(&index)`.
 4. Loop: `feed.next_batch(..)` -> `index.apply_all(&batch.changes)` -> `index.meta_mut().cursor =

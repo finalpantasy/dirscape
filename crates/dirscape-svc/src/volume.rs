@@ -511,6 +511,7 @@ fn full_scan(
 
     let info = volume_info(&vol.root, vol.id);
     let mut builder = IndexBuilder::new(info);
+    let scan_started = now_micros();
     let scanner = choose_scanner(&vol.root, &o.policy);
     let ctx = ScanContext {
         options: ScanOptions {
@@ -530,6 +531,7 @@ fn full_scan(
     {
         let meta = builder.meta_mut();
         meta.scanned_at = now_micros();
+        meta.scan_started = scan_started;
         meta.scanner = Some(report.scanner);
         meta.cursor = report.start_cursor.clone().or(start_cursor).unwrap_or_default();
     }
