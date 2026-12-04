@@ -22,7 +22,7 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: Homebrew/actions/setup-homebrew@main
@@ -36,7 +36,7 @@ jobs:
   scoop:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: install scoop and the manifest
         shell: pwsh
         run: |
@@ -51,7 +51,7 @@ jobs:
   winget:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: validate the manifest and check the installer hash
         shell: pwsh
         run: |
