@@ -88,7 +88,7 @@ mod tests {
         assert!(same_entry(&stored, &fresh, racy));
         // Stored at or after the scan-start second: may hide a change, never equal.
         assert!(!same_entry(&stored, &fresh, stored.modified));
-        stored.modified += 1_000_000;
-        assert!(!same_entry(&stored, &fresh));
+        stored.modified -= 1_000_000;
+        assert!(!same_entry(&stored, &fresh, racy));
     }
 }
