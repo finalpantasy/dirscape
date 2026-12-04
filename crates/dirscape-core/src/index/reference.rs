@@ -355,9 +355,15 @@ impl RefIndex {
         id.idx() < self.entries.len() && !self.entries[id.idx()].flags.contains(EntryFlags::DELETED)
     }
 
-    /// The numeric record of a live entry.
+    /// The numeric record of a live entry, with times at the index's stored precision
+    /// (`super::stored_time`: whole seconds in the common range).
     pub fn entry(&self, id: EntryId) -> Option<Entry> {
-        self.is_live(id).then(|| self.entries[id.idx()])
+        self.is_live(id).then(|| {
+            let mut e = self.entries[id.idx()];
+            e.modified = super::stored_time(e.modified);
+            e.created = super::stored_time(e.created);
+            e
+        })
     }
     /// The entry's name (UTF-8; `""` for the root).
     pub fn name(&self, id: EntryId) -> Option<&str> {

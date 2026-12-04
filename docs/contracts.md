@@ -29,7 +29,7 @@ dirscape-core
   left alone. Totals never depended on this: hard-link groups are counted once by `FileId`.
 - `query::TimeSpec::DayStart { days_ago }` (today = 0, yesterday = 1; UTC day starts).
 - `MemoryUsage` and `Index::memory_usage()`; `EntryId` is `#[repr(transparent)]` and Pod.
-- Store `FORMAT_VERSION` is 2. An older file gives `Error::UnsupportedVersion`; the engine logs it and rescans.
+- Store `FORMAT_VERSION` is 3 (version 3: narrower columns, whole-second times, no folded-name blob). An older file gives `Error::UnsupportedVersion`; the engine logs it and rescans.
 - `Index::reorganize()` repacks without renumbering; `Index::compact()` renumbers and returns the remap
   (callers must not keep `EntryId`s across it; the service and fallback never do).
 - Not done, by decision: an "attribute-only upsert" `FsChange` (the Linux feeds send a full `Created` for file

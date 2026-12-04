@@ -2,18 +2,23 @@
 //!
 //! # Layout
 //!
-//! Every slot (`EntryId`) has one value in each per-slot column: parent (u32), flags (u32),
-//! name offset (u32), logical size (u32, big values in a side map), allocated size (u32 in
-//! 512-byte units or "same as logical", odd values in a side map), modified and created times
-//! (i64), file id (u64 + u16 index into a table of high words), link count (u8, big values in a
-//! side map), one slot in the children list (u32) and one in the file-id list (u32). That is 55
-//! bytes per entry plus about 32 bytes per directory for its totals and child range.
+//! Every slot (`EntryId`) has one value in each per-slot column: parent (u32), flags (u32, with
+//! the link count in bits 16..24, big counts in a side map), name length (u8, plus a u32 name
+//! offset per 32 slots), logical size (u32, big values in a side map), allocated size (u16 code:
+//! "same as logical", "logical rounded up to 4 KiB", or 512-byte units; others in a side map),
+//! modified and created times (u32 whole seconds since the Unix epoch, see `time_code`), file id
+//! (low 32 bits + u16 index into a table of (high word, bits 32..64) pairs), one slot in the
+//! children list (u32) and one in the file-id list (u32). That is about 33 bytes per entry plus
+//! about 28 bytes per directory for its totals and child range.
 //!
-//! Names live once in `names` (`\0name\0name\0...`, UTF-8) and once case-folded in `folded`
-//! with the SAME byte layout, so one offset serves both and search can run `memmem` straight over
-//! the folded blob (`\0` separators make prefix/suffix/exact needles possible). Names whose fold
-//! changes byte length (rare Unicode) carry `F_SPECIAL`: their folded record is `0xFF` filler and
-//! the real fold is in a side map.
+//! Names live once in `names` (`\0name\0name\0...`, UTF-8; `\0` separators make prefix, suffix
+//! and exact needles possible). Case-insensitive search runs an ASCII case-insensitive matcher
+//! (`crate::ci`) straight over that blob, because a name's fold (`fold_name`) is its ASCII
+//! lowercase for nearly every name. Names where that is not true (non-ASCII letters with a
+//! different lowercase, such as `Ü`, `İ`, `Σ`, KELVIN SIGN) carry `F_SPECIAL`; their real fold is
+//! kept in a small side store (`sp_*` columns, plus `Side::special` for names set since the last
+//! reorganize). `F_FOLD_ASCII` marks the special names whose fold turns a non-ASCII character
+//! into ASCII, the only ones an ASCII needle can miss in the original bytes.
 //!
 //! # Mutation without renumbering
 //!
@@ -45,7 +50,7 @@ pub(crate) mod proptests;
 #[cfg(test)]
 mod reference;
 
-pub(crate) use layout::fold_record;
+pub(crate) use layout::{special_bits, special_of};
 
 /// Aggregate over a subtree. Hard-linked files contribute bytes once (see `Index::is_counted`).
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -88,7 +93,7 @@ pub struct ApplySummary {
 pub struct MemoryUsage {
     /// Per-slot and per-directory columns in use (excluding names), wherever they live.
     pub columns: usize,
-    /// Both name blobs (original + case-folded) in use.
+    /// All name storage in use: the name blob and the special-fold store.
     pub names: usize,
     /// Estimated side tables (big values, overflow lists, pending changes).
     pub side: usize,
@@ -105,6 +110,18 @@ impl MemoryUsage {
     pub fn column_bytes_per_entry(&self) -> f64 {
         if self.slots == 0 { 0.0 } else { self.columns as f64 / self.slots as f64 }
     }
+    /// `names / slots`.
+    pub fn name_bytes_per_entry(&self) -> f64 {
+        if self.slots == 0 { 0.0 } else { self.names as f64 / self.slots as f64 }
+    }
+    /// `(columns + names + side) / slots`: everything the index holds per entry.
+    pub fn total_bytes_per_entry(&self) -> f64 {
+        if self.slots == 0 {
+            0.0
+        } else {
+            (self.columns + self.names + self.side) as f64 / self.slots as f64
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -117,20 +134,99 @@ pub(crate) const F_DELETED: u32 = EntryFlags::DELETED.0;
 pub(crate) const F_UNCOUNTED: u32 = 1 << 30;
 /// A main-region slot whose current name lives in the tail (`Side::renamed`).
 pub(crate) const F_RELOCATED: u32 = 1 << 29;
-/// Folded name is not byte-length-preserving; real fold in `Side::special`.
+/// The name's fold is not its ASCII lowercase; the fold is in the special store
+/// (`Index::special_fold`).
 pub(crate) const F_SPECIAL: u32 = 1 << 28;
 /// Moved to another directory since the last reorganize (base child list entry is stale).
 pub(crate) const F_MOVED: u32 = 1 << 27;
-pub(crate) const F_INTERNAL: u32 = F_UNCOUNTED | F_RELOCATED | F_SPECIAL | F_MOVED;
-/// Bits a scanner or feed may set (everything except the internal ones and DELETED).
-pub(crate) const F_PUBLIC: u32 = !(F_INTERNAL | F_DELETED);
+/// `F_SPECIAL` name whose fold turns a non-ASCII character into ASCII (KELVIN SIGN -> `k`,
+/// `İ` -> `i̇`): an ASCII needle can match its fold but not its original bytes.
+pub(crate) const F_FOLD_ASCII: u32 = 1 << 26;
+pub(crate) const F_INTERNAL: u32 = F_UNCOUNTED | F_RELOCATED | F_SPECIAL | F_MOVED | F_FOLD_ASCII;
+/// Link count code (`NLINK_BIG` = in `Side::big_nlink`).
+pub(crate) const F_NLINK: u32 = 0xFF << NLINK_SHIFT;
+const NLINK_SHIFT: u32 = 16;
+/// Bits a scanner or feed may set: bits 0..16 (`EntryFlags` uses 0..14). Higher bits are
+/// dropped.
+pub(crate) const F_PUBLIC: u32 = 0xFFFF;
 
 pub(crate) const NONE: u32 = u32::MAX;
 const LOG_BIG: u32 = u32::MAX;
-const ALLOC_BIG: u32 = u32::MAX;
-const ALLOC_EQ_LOGICAL: u32 = u32::MAX - 1;
+const ALLOC_BIG: u16 = u16::MAX;
+const ALLOC_EQ_LOGICAL: u16 = u16::MAX - 1;
+const ALLOC_ROUND_4K: u16 = u16::MAX - 2;
 const HI_BIG: u16 = u16::MAX;
-const NLINK_BIG: u8 = u8::MAX;
+const NLINK_BIG: u32 = 0xFF;
+const TIME_BIG: u32 = u32::MAX;
+/// Slots per stored name offset (`Cols::name_base`).
+pub(crate) const NAME_GROUP: usize = 32;
+/// `name_len` value for a name of 255 bytes or more (length in `Side::long_names`).
+pub(crate) const LEN_LONG: u8 = u8::MAX;
+
+/// Stored form of a time: whole seconds since the Unix epoch in `1..u32::MAX` (1970-01-01T00:00:01
+/// to 2106-02-07), `0` for "unknown" (a zero time). Sub-second digits are dropped. `None` when
+/// the value does not fit (before 1970-01-01T00:00:01, after 2106, or a nonzero time under one
+/// second); such times are kept exactly in a side map.
+#[inline]
+pub(crate) fn time_code(t: i64) -> Option<u32> {
+    if t == 0 {
+        return Some(0);
+    }
+    let s = t.div_euclid(crate::util::MICROS_PER_SEC);
+    (1..i64::from(TIME_BIG)).contains(&s).then_some(s as u32)
+}
+
+/// The time an index returns for `t` after storing it (see `time_code`).
+pub fn stored_time(t: i64) -> i64 {
+    match time_code(t) {
+        Some(c) => i64::from(c) * crate::util::MICROS_PER_SEC,
+        None => t,
+    }
+}
+
+/// Sum of the 8 bytes of `w`.
+#[inline]
+fn byte_sum(w: u64) -> usize {
+    const LO: u64 = 0x00FF_00FF_00FF_00FF;
+    // Four 16-bit lanes of at most 510 each, then all lanes added into the top one.
+    let p = (w & LO) + ((w >> 8) & LO);
+    (p.wrapping_mul(0x0001_0001_0001_0001) >> 48) as usize
+}
+
+/// Some byte of `w` is 0xFF (`LEN_LONG`).
+#[inline]
+fn has_ff(w: u64) -> bool {
+    let x = !w;
+    x.wrapping_sub(0x0101_0101_0101_0101) & !x & 0x8080_8080_8080_8080 != 0
+}
+
+/// Sum of `lens[g0..s]` (raw u8 codes) and whether any is `LEN_LONG`, 8 bytes at a time.
+#[inline]
+fn group_prefix(lens: &[u8], g0: usize, s: usize) -> (usize, bool) {
+    let word = |i: usize| u64::from_le_bytes(lens[i..i + 8].try_into().expect("8 bytes"));
+    let (mut sum, mut long) = (0usize, false);
+    let mut i = g0;
+    while i + 8 <= s {
+        let w = word(i);
+        sum += byte_sum(w);
+        long |= has_ff(w);
+        i += 8;
+    }
+    let rem = s - i;
+    if rem > 0 {
+        if i + 8 <= lens.len() {
+            let w = word(i) & ((1u64 << (8 * rem)) - 1);
+            sum += byte_sum(w);
+            long |= has_ff(w);
+        } else {
+            for &b in &lens[i..s] {
+                sum += usize::from(b);
+                long |= b == LEN_LONG;
+            }
+        }
+    }
+    (sum, long)
+}
 
 #[inline]
 pub(crate) fn rank_raw(bits: &[u64], cum: &[u32], s: u32) -> usize {
@@ -184,24 +280,32 @@ impl Delta {
 pub(crate) struct Cols {
     pub parent: Col<u32>,
     pub flags: Col<u32>,
-    pub name_off: Col<u32>,
+    /// Name length of each main-region slot (`LEN_LONG`: see `Side::long_names`).
+    pub name_len: Col<u8>,
+    /// Name offset of main-region slot `NAME_GROUP * k`; later slots of the group follow it.
+    pub name_base: Col<u32>,
     pub logical: Col<u32>,
-    pub alloc: Col<u32>,
-    pub modified: Col<i64>,
-    pub created: Col<i64>,
-    pub fid_lo: Col<u64>,
+    pub alloc: Col<u16>,
+    pub modified: Col<u32>,
+    pub created: Col<u32>,
+    /// Low 32 bits of the file id; the rest is `Side::hi_table[fid_hi]`.
+    pub fid_lo: Col<u32>,
     pub fid_hi: Col<u16>,
-    pub nlink: Col<u8>,
     /// CSR children lists (live children of each directory at the last reorganize).
     pub child_list: Col<u32>,
     /// Live slots with a file id at the last reorganize, sorted by (file id, slot).
     pub id_sorted: Col<EntryId>,
     pub names: Col<u8>,
-    pub folded: Col<u8>,
+    /// Special store, main region: `F_SPECIAL` slots (ascending), and their folds
+    /// `sp_fold[sp_off[i]..sp_off[i + 1]]`.
+    pub sp_slot: Col<u32>,
+    pub sp_off: Col<u32>,
+    pub sp_fold: Col<u8>,
     pub dir_bits: Col<u64>,
     pub dir_cum: Col<u32>,
+    /// Start of each directory's child range; it ends where the next directory's starts (the
+    /// last one at the end of `child_list`).
     pub d_child_start: Col<u32>,
-    pub d_child_len: Col<u32>,
     /// Live child count (maintained exactly).
     pub d_count: Col<u32>,
     pub d_logical: Col<u64>,
@@ -213,21 +317,29 @@ pub(crate) struct Cols {
 /// Small side tables.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Side {
-    /// Slots `< main_slots` have monotonic `name_off` into the main region `[0, main_end)`.
+    /// Slots `< main_slots` have their names in slot order in the main region `[0, main_end)`,
+    /// located by `name_base` + `name_len`.
     pub main_slots: u32,
     pub main_end: u32,
     pub big_logical: HashMap<u32, u64>,
     pub big_alloc: HashMap<u32, u64>,
     pub big_nlink: HashMap<u32, u32>,
-    pub big_hi: HashMap<u32, u64>,
-    /// `hi_table[code]` = high word of a file id; code 0 is always 0.
-    pub hi_table: Vec<u64>,
-    pub hi_lookup: HashMap<u64, u16>,
+    /// File ids whose (high word, bits 32..64) has no code in `hi_table`.
+    pub big_hi: HashMap<u32, (u64, u32)>,
+    /// Times that `time_code` cannot store, exactly.
+    pub big_modified: HashMap<u32, i64>,
+    pub big_created: HashMap<u32, i64>,
+    /// `hi_table[code]` = (high word, bits 32..64) of a file id; code 0 is always (0, 0).
+    pub hi_table: Vec<(u64, u32)>,
+    pub hi_lookup: HashMap<(u64, u32), u16>,
+    /// Main-region slots whose name is 255 bytes or longer: slot -> length.
+    pub long_names: HashMap<u32, u32>,
+    /// Folds of `F_SPECIAL` slots named since the last reorganize (they override `sp_*`).
     pub special: HashMap<u32, Box<str>>,
-    /// Main-region slots renamed since the last reorganize: slot -> current name offset.
-    pub renamed: HashMap<u32, u32>,
-    /// (offset, slot) of every record appended past `main_end`, ascending offset.
-    pub tail_owner: Vec<(u32, u32)>,
+    /// Main-region slots renamed since the last reorganize: slot -> (offset, length).
+    pub renamed: HashMap<u32, (u32, u32)>,
+    /// (offset, length) of the names of slots `>= main_slots`, by `slot - main_slots`.
+    pub tail_names: Vec<(u32, u32)>,
     /// Children added to a directory since the last reorganize.
     pub extra_children: HashMap<u32, Vec<u32>>,
     /// Hard-link groups changed since the last reorganize: exact live members, ascending.
@@ -239,8 +351,8 @@ pub(crate) struct Side {
 
 impl Side {
     pub fn new() -> Side {
-        let mut s = Side { hi_table: vec![0], ..Side::default() };
-        s.hi_lookup.insert(0, 0);
+        let mut s = Side { hi_table: vec![(0, 0)], ..Side::default() };
+        s.hi_lookup.insert((0, 0), 0);
         s
     }
 
@@ -250,29 +362,31 @@ impl Side {
             + self.big_alloc.len()
             + self.big_nlink.len()
             + self.big_hi.len()
+            + self.big_modified.len()
+            + self.big_created.len()
             + self.hi_lookup.len()
+            + self.long_names.len()
             + self.renamed.len()
             + self.id_orig.len())
             * hm
             + self.special.values().map(|v| hm + v.len()).sum::<usize>()
-            + self.hi_table.len() * 8
-            + self.tail_owner.len() * 8
+            + self.hi_table.len() * 16
+            + self.tail_names.len() * 8
             + self.extra_children.values().map(|v| hm + v.len() * 4).sum::<usize>()
             + self.dirty_groups.values().map(|v| hm + v.len() * 4).sum::<usize>()
     }
 }
 
-/// Encoded per-slot values for one entry (before it gets a name).
+/// Encoded per-slot values for one entry (before it gets a name). `flags` carries the link count.
 pub(crate) struct RawCols {
     pub parent: Vec<u32>,
     pub flags: Vec<u32>,
     pub logical: Vec<u32>,
-    pub alloc: Vec<u32>,
-    pub modified: Vec<i64>,
-    pub created: Vec<i64>,
-    pub fid_lo: Vec<u64>,
+    pub alloc: Vec<u16>,
+    pub modified: Vec<u32>,
+    pub created: Vec<u32>,
+    pub fid_lo: Vec<u32>,
     pub fid_hi: Vec<u16>,
-    pub nlink: Vec<u8>,
     pub side: Side,
 }
 
@@ -287,22 +401,22 @@ impl RawCols {
             created: Vec::with_capacity(n),
             fid_lo: Vec::with_capacity(n),
             fid_hi: Vec::with_capacity(n),
-            nlink: Vec::with_capacity(n),
             side: Side::new(),
         }
     }
 
     pub fn push_entry(&mut self, parent: u32, e: &Entry) {
         let s = self.parent.len() as u32;
+        let side = &mut self.side;
         self.parent.push(parent);
-        self.flags.push(e.flags.0 & F_PUBLIC);
-        self.logical.push(enc_logical(&mut self.side, s, e.logical));
-        self.alloc.push(enc_alloc(&mut self.side, s, e.allocated, e.logical));
-        self.modified.push(e.modified);
-        self.created.push(e.created);
-        self.fid_lo.push(e.file_id.lo);
-        self.fid_hi.push(enc_hi(&mut self.side, s, e.file_id.hi));
-        self.nlink.push(enc_nlink(&mut self.side, s, e.nlink));
+        self.flags.push((e.flags.0 & F_PUBLIC) | enc_nlink(side, s, e.nlink));
+        self.logical.push(enc_logical(side, s, e.logical));
+        self.alloc.push(enc_alloc(side, s, e.allocated, e.logical));
+        self.modified.push(enc_time(&mut side.big_modified, s, e.modified));
+        self.created.push(enc_time(&mut side.big_created, s, e.created));
+        let (lo, hi) = enc_fid(side, s, e.file_id);
+        self.fid_lo.push(lo);
+        self.fid_hi.push(hi);
     }
 }
 
@@ -316,44 +430,81 @@ pub(crate) fn enc_logical(side: &mut Side, s: u32, v: u64) -> u32 {
     }
 }
 
-pub(crate) fn enc_alloc(side: &mut Side, s: u32, a: u64, logical: u64) -> u32 {
-    if a.is_multiple_of(512) && a / 512 < u64::from(ALLOC_EQ_LOGICAL) {
-        side.big_alloc.remove(&s);
-        (a / 512) as u32
-    } else if a == logical {
-        side.big_alloc.remove(&s);
-        ALLOC_EQ_LOGICAL
+/// Allocated size as a u16 code: equal to the logical size, the logical size rounded up to
+/// 4 KiB, or a 512-byte multiple under 32 MiB; anything else goes to `Side::big_alloc`.
+pub(crate) fn enc_alloc(side: &mut Side, s: u32, a: u64, logical: u64) -> u16 {
+    let code = if a == logical {
+        Some(ALLOC_EQ_LOGICAL)
+    } else if logical.checked_next_multiple_of(4096) == Some(a) {
+        Some(ALLOC_ROUND_4K)
+    } else if a.is_multiple_of(512) && a / 512 < u64::from(ALLOC_ROUND_4K) {
+        Some((a / 512) as u16)
     } else {
-        side.big_alloc.insert(s, a);
-        ALLOC_BIG
+        None
+    };
+    match code {
+        Some(c) => {
+            side.big_alloc.remove(&s);
+            c
+        }
+        None => {
+            side.big_alloc.insert(s, a);
+            ALLOC_BIG
+        }
     }
 }
 
-pub(crate) fn enc_hi(side: &mut Side, s: u32, hi: u64) -> u16 {
-    if let Some(&code) = side.hi_lookup.get(&hi) {
+pub(crate) fn enc_time(big: &mut HashMap<u32, i64>, s: u32, t: i64) -> u32 {
+    match time_code(t) {
+        Some(c) => {
+            big.remove(&s);
+            c
+        }
+        None => {
+            big.insert(s, t);
+            TIME_BIG
+        }
+    }
+}
+
+#[inline]
+fn dec_time(code: u32, big: &HashMap<u32, i64>, s: u32) -> i64 {
+    match code {
+        TIME_BIG => big.get(&s).copied().unwrap_or(0),
+        c => i64::from(c) * crate::util::MICROS_PER_SEC,
+    }
+}
+
+/// (low 32 bits, code of the high word and bits 32..64).
+pub(crate) fn enc_fid(side: &mut Side, s: u32, fid: FileId) -> (u32, u16) {
+    let key = (fid.hi, (fid.lo >> 32) as u32);
+    let lo = fid.lo as u32;
+    if let Some(&code) = side.hi_lookup.get(&key) {
         side.big_hi.remove(&s);
-        return code;
+        return (lo, code);
     }
     if side.hi_table.len() < usize::from(HI_BIG) {
         let code = side.hi_table.len() as u16;
-        side.hi_table.push(hi);
-        side.hi_lookup.insert(hi, code);
+        side.hi_table.push(key);
+        side.hi_lookup.insert(key, code);
         side.big_hi.remove(&s);
-        code
+        (lo, code)
     } else {
-        side.big_hi.insert(s, hi);
-        HI_BIG
+        side.big_hi.insert(s, key);
+        (lo, HI_BIG)
     }
 }
 
-pub(crate) fn enc_nlink(side: &mut Side, s: u32, v: u32) -> u8 {
-    if v < u32::from(NLINK_BIG) {
+/// Link count bits for `flags` (`F_NLINK`).
+pub(crate) fn enc_nlink(side: &mut Side, s: u32, v: u32) -> u32 {
+    let code = if v < NLINK_BIG {
         side.big_nlink.remove(&s);
-        v as u8
+        v
     } else {
         side.big_nlink.insert(s, v);
         NLINK_BIG
-    }
+    };
+    code << NLINK_SHIFT
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -722,58 +873,100 @@ impl Index {
         match self.c.alloc.get(s as usize) {
             ALLOC_BIG => self.s.big_alloc.get(&s).copied().unwrap_or(0),
             ALLOC_EQ_LOGICAL => self.logical_of(s),
+            ALLOC_ROUND_4K => self.logical_of(s).checked_next_multiple_of(4096).unwrap_or(0),
             v => u64::from(v) * 512,
         }
     }
     #[inline]
+    pub(crate) fn modified_of(&self, s: u32) -> i64 {
+        dec_time(self.c.modified.get(s as usize), &self.s.big_modified, s)
+    }
+    #[inline]
+    pub(crate) fn created_of(&self, s: u32) -> i64 {
+        dec_time(self.c.created.get(s as usize), &self.s.big_created, s)
+    }
+    #[inline]
     pub(crate) fn fid_of(&self, s: u32) -> FileId {
         let lo = self.c.fid_lo.get(s as usize);
-        let hi = match self.c.fid_hi.get(s as usize) {
-            HI_BIG => self.s.big_hi.get(&s).copied().unwrap_or(0),
-            code => self.s.hi_table.get(usize::from(code)).copied().unwrap_or(0),
+        let (hi, mid) = match self.c.fid_hi.get(s as usize) {
+            HI_BIG => self.s.big_hi.get(&s).copied().unwrap_or((0, 0)),
+            code => self.s.hi_table.get(usize::from(code)).copied().unwrap_or((0, 0)),
         };
-        FileId { lo, hi }
+        FileId { lo: u64::from(mid) << 32 | u64::from(lo), hi }
     }
     pub(crate) fn nlink_of(&self, s: u32) -> u32 {
-        match self.c.nlink.get(s as usize) {
-            NLINK_BIG => self.s.big_nlink.get(&s).copied().unwrap_or(u32::from(NLINK_BIG)),
-            v => u32::from(v),
+        match (self.fl(s) & F_NLINK) >> NLINK_SHIFT {
+            NLINK_BIG => self.s.big_nlink.get(&s).copied().unwrap_or(NLINK_BIG),
+            v => v,
         }
     }
-    /// Offset of the slot's current name record in both blobs.
     #[inline]
-    pub(crate) fn name_pos(&self, s: u32) -> usize {
+    pub(crate) fn long_len(&self, s: usize, b: u8) -> usize {
+        if b == LEN_LONG {
+            self.s.long_names.get(&(s as u32)).copied().unwrap_or(u32::from(LEN_LONG)) as usize
+        } else {
+            usize::from(b)
+        }
+    }
+    /// (offset, length) of main-region slot `s`'s record in the main layout.
+    #[inline]
+    pub(crate) fn main_span(&self, s: u32) -> (usize, usize) {
+        let lens = self.c.name_len.as_slice();
+        let s = s as usize;
+        let g0 = s & !(NAME_GROUP - 1);
+        let (mut sum, long) = group_prefix(lens, g0, s);
+        if long {
+            let before = &lens[g0..s];
+            sum = before.iter().enumerate().map(|(i, &b)| self.long_len(g0 + i, b)).sum();
+        }
+        let off = self.c.name_base.get(s / NAME_GROUP) as usize + sum + (s - g0);
+        (off, self.long_len(s, lens[s]))
+    }
+    /// (offset, length) of the slot's current name in `names`.
+    #[inline]
+    pub(crate) fn name_span(&self, s: u32) -> (usize, usize) {
+        if s >= self.s.main_slots {
+            let t = self.s.tail_names.get((s - self.s.main_slots) as usize).copied();
+            let (o, l) = t.unwrap_or((0, 0));
+            return (o as usize, l as usize);
+        }
         if self.fl(s) & F_RELOCATED != 0
-            && let Some(&p) = self.s.renamed.get(&s) {
-                return p as usize;
+            && let Some(&(o, l)) = self.s.renamed.get(&s) {
+                return (o as usize, l as usize);
             }
-        self.c.name_off.get(s as usize) as usize
+        self.main_span(s)
     }
+    /// Length in bytes of the slot's name.
     #[inline]
-    pub(crate) fn record_len(&self, pos: usize) -> usize {
-        let f = self.c.folded.as_slice();
-        if pos >= f.len() {
-            return 0;
-        }
-        memchr::memchr(0, &f[pos..]).unwrap_or(f.len() - pos)
+    pub(crate) fn name_len_of(&self, s: u32) -> usize {
+        self.name_span(s).1
     }
     /// Original name bytes (UTF-8).
     #[inline]
     pub(crate) fn name_bytes(&self, s: u32) -> &[u8] {
-        let p = self.name_pos(s);
-        let l = self.record_len(p);
-        &self.c.names.as_slice()[p..p + l]
+        let (p, l) = self.name_span(s);
+        self.c.names.as_slice().get(p..p + l).unwrap_or(&[])
     }
-    /// Case-folded name bytes (`fold_name` of the name).
-    #[inline]
-    pub(crate) fn folded_bytes(&self, s: u32) -> &[u8] {
-        if self.fl(s) & F_SPECIAL != 0
+    /// Stored fold of an `F_SPECIAL` slot.
+    pub(crate) fn special_fold(&self, s: u32) -> Option<&[u8]> {
+        if !self.s.special.is_empty()
             && let Some(f) = self.s.special.get(&s) {
-                return f.as_bytes();
+                return Some(f.as_bytes());
             }
-        let p = self.name_pos(s);
-        let l = self.record_len(p);
-        &self.c.folded.as_slice()[p..p + l]
+        let i = self.c.sp_slot.as_slice().binary_search(&s).ok()?;
+        let off = self.c.sp_off.as_slice();
+        let (a, b) = (*off.get(i)? as usize, *off.get(i + 1)? as usize);
+        self.c.sp_fold.as_slice().get(a..b)
+    }
+    /// Bytes whose ASCII lowercase is the name's fold (`fold_name`): the stored fold of an
+    /// `F_SPECIAL` name, otherwise the name itself. Compare with `crate::ci`.
+    #[inline]
+    pub(crate) fn fold_src(&self, s: u32) -> &[u8] {
+        if self.fl(s) & F_SPECIAL != 0
+            && let Some(f) = self.special_fold(s) {
+                return f;
+            }
+        self.name_bytes(s)
     }
     #[inline]
     pub(crate) fn name_str(&self, s: u32) -> &str {
@@ -822,8 +1015,8 @@ impl Index {
             flags: EntryFlags(self.fl(s) & F_PUBLIC),
             logical: self.logical_of(s),
             allocated: self.alloc_of(s),
-            modified: self.c.modified.get(s as usize),
-            created: self.c.created.get(s as usize),
+            modified: self.modified_of(s),
+            created: self.created_of(s),
             file_id: self.fid_of(s),
             nlink: self.nlink_of(s),
         })
@@ -844,11 +1037,8 @@ impl Index {
     /// that are not live.
     pub fn children(&self, id: EntryId) -> impl Iterator<Item = EntryId> + '_ {
         let (base, extra): (&[u32], &[u32]) = if self.is_live(id) && self.dir_slot(id.0) {
-            let r = self.rank(id.0);
-            let st = self.c.d_child_start.get(r) as usize;
-            let ln = self.c.d_child_len.get(r) as usize;
-            let list = self.c.child_list.as_slice();
-            let base = list.get(st..st + ln).unwrap_or(&[]);
+            let (st, end) = self.child_range(self.rank(id.0));
+            let base = self.c.child_list.as_slice().get(st..end).unwrap_or(&[]);
             let extra = self.s.extra_children.get(&id.0).map(|v| v.as_slice()).unwrap_or(&[]);
             (base, extra)
         } else {
@@ -864,6 +1054,14 @@ impl Index {
                 flags[c as usize] & F_DELETED == 0 && parent[c as usize] == pid
             }))
             .map(EntryId)
+    }
+    /// Range of directory rank `r`'s base list in `child_list`.
+    #[inline]
+    pub(crate) fn child_range(&self, r: usize) -> (usize, usize) {
+        let starts = self.c.d_child_start.as_slice();
+        let st = starts.get(r).copied().unwrap_or(0) as usize;
+        let end = starts.get(r + 1).map_or(self.c.child_list.len(), |&e| e as usize);
+        (st, end.max(st))
     }
     pub fn child_count(&self, id: EntryId) -> usize {
         if self.is_live(id) && self.dir_slot(id.0) {
@@ -935,7 +1133,7 @@ impl Index {
         } else {
             let folded = fold_name(name);
             let fb = folded.as_bytes();
-            self.children(parent).find(|&c| self.folded_bytes(c.0) == fb)
+            self.children(parent).find(|&c| crate::ci::eq(self.fold_src(c.0), fb))
         }
     }
 
@@ -1018,41 +1216,41 @@ impl Index {
 
     /// Where this index's memory goes.
     pub fn memory_usage(&self) -> MemoryUsage {
+        fn add<T: bytemuck::Pod>(u: &mut MemoryUsage, names: bool, c: &Col<T>) {
+            if names {
+                u.names += c.used_bytes();
+            } else {
+                u.columns += c.used_bytes();
+            }
+            u.heap += c.heap_bytes();
+            u.mapped += c.mapped_bytes();
+        }
         let c = &self.c;
-        let col_list: [(usize, usize, usize); 21] = [
-            (c.parent.used_bytes(), c.parent.heap_bytes(), c.parent.mapped_bytes()),
-            (c.flags.used_bytes(), c.flags.heap_bytes(), c.flags.mapped_bytes()),
-            (c.name_off.used_bytes(), c.name_off.heap_bytes(), c.name_off.mapped_bytes()),
-            (c.logical.used_bytes(), c.logical.heap_bytes(), c.logical.mapped_bytes()),
-            (c.alloc.used_bytes(), c.alloc.heap_bytes(), c.alloc.mapped_bytes()),
-            (c.modified.used_bytes(), c.modified.heap_bytes(), c.modified.mapped_bytes()),
-            (c.created.used_bytes(), c.created.heap_bytes(), c.created.mapped_bytes()),
-            (c.fid_lo.used_bytes(), c.fid_lo.heap_bytes(), c.fid_lo.mapped_bytes()),
-            (c.fid_hi.used_bytes(), c.fid_hi.heap_bytes(), c.fid_hi.mapped_bytes()),
-            (c.nlink.used_bytes(), c.nlink.heap_bytes(), c.nlink.mapped_bytes()),
-            (c.child_list.used_bytes(), c.child_list.heap_bytes(), c.child_list.mapped_bytes()),
-            (c.id_sorted.used_bytes(), c.id_sorted.heap_bytes(), c.id_sorted.mapped_bytes()),
-            (c.dir_bits.used_bytes(), c.dir_bits.heap_bytes(), c.dir_bits.mapped_bytes()),
-            (c.dir_cum.used_bytes(), c.dir_cum.heap_bytes(), c.dir_cum.mapped_bytes()),
-            (c.d_child_start.used_bytes(), c.d_child_start.heap_bytes(), c.d_child_start.mapped_bytes()),
-            (c.d_child_len.used_bytes(), c.d_child_len.heap_bytes(), c.d_child_len.mapped_bytes()),
-            (c.d_count.used_bytes(), c.d_count.heap_bytes(), c.d_count.mapped_bytes()),
-            (c.d_logical.used_bytes(), c.d_logical.heap_bytes(), c.d_logical.mapped_bytes()),
-            (c.d_alloc.used_bytes(), c.d_alloc.heap_bytes(), c.d_alloc.mapped_bytes()),
-            (c.d_files.used_bytes(), c.d_files.heap_bytes(), c.d_files.mapped_bytes()),
-            (c.d_dirs.used_bytes(), c.d_dirs.heap_bytes(), c.d_dirs.mapped_bytes()),
-        ];
         let mut u = MemoryUsage { slots: self.slot_count(), ..MemoryUsage::default() };
-        for (used, heap, mapped) in col_list {
-            u.columns += used;
-            u.heap += heap;
-            u.mapped += mapped;
-        }
-        for b in [&c.names, &c.folded] {
-            u.names += b.used_bytes();
-            u.heap += b.heap_bytes();
-            u.mapped += b.mapped_bytes();
-        }
+        add(&mut u, false, &c.parent);
+        add(&mut u, false, &c.flags);
+        add(&mut u, false, &c.name_len);
+        add(&mut u, false, &c.name_base);
+        add(&mut u, false, &c.logical);
+        add(&mut u, false, &c.alloc);
+        add(&mut u, false, &c.modified);
+        add(&mut u, false, &c.created);
+        add(&mut u, false, &c.fid_lo);
+        add(&mut u, false, &c.fid_hi);
+        add(&mut u, false, &c.child_list);
+        add(&mut u, false, &c.id_sorted);
+        add(&mut u, false, &c.dir_bits);
+        add(&mut u, false, &c.dir_cum);
+        add(&mut u, false, &c.d_child_start);
+        add(&mut u, false, &c.d_count);
+        add(&mut u, false, &c.d_logical);
+        add(&mut u, false, &c.d_alloc);
+        add(&mut u, false, &c.d_files);
+        add(&mut u, false, &c.d_dirs);
+        add(&mut u, true, &c.names);
+        add(&mut u, true, &c.sp_slot);
+        add(&mut u, true, &c.sp_off);
+        add(&mut u, true, &c.sp_fold);
         u.side = self.s.approx_bytes();
         u.heap += u.side;
         u
@@ -1099,6 +1297,29 @@ mod tests {
     use super::*;
     use crate::change::RescanReason;
     use crate::ids::VolumeId;
+
+    #[test]
+    fn group_prefix_matches_byte_loop() {
+        let mut r = proptests::Rng::new(9);
+        for _ in 0..20_000 {
+            let len = 1 + r.below(70) as usize;
+            let lens: Vec<u8> = (0..len)
+                .map(|_| match r.below(10) {
+                    0 => 255,
+                    1 => 254,
+                    2 => 0,
+                    _ => r.below(256) as u8,
+                })
+                .collect();
+            let s = r.below(len as u64) as usize;
+            let g0 = s & !(NAME_GROUP - 1);
+            let want = (
+                lens[g0..s].iter().map(|&b| usize::from(b)).sum::<usize>(),
+                lens[g0..s].contains(&LEN_LONG),
+            );
+            assert_eq!(group_prefix(&lens, g0, s), want, "{lens:?} {g0} {s}");
+        }
+    }
 
     fn info() -> VolumeInfo {
         let mut i =

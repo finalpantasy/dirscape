@@ -5,6 +5,7 @@
 //! query/search signatures. See `docs/contracts.md`.
 
 pub mod change;
+pub(crate) mod ci;
 pub(crate) mod col;
 pub mod entry;
 pub mod error;

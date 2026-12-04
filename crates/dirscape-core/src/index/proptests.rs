@@ -400,24 +400,16 @@ fn hi_table_overflow_and_big_values_round_trip() {
 
 #[test]
 fn bytes_per_entry_under_64() {
-    let mut r = Rng::new(3);
-    let mut b = IndexBuilder::new(info(false));
-    let mut dirs = vec![EntryId::ROOT];
-    for i in 0..200_000u64 {
-        let p = *r.pick(&dirs);
-        if r.chance(12) {
-            dirs.push(b.add(p, &format!("dir{i}"), Entry::dir().with_file_id(FileId::new(i + 1, 0))));
-        } else {
-            let sz = r.below(1 << 24);
-            b.add(
-                p,
-                &format!("file{i}.dat"),
-                Entry::file(sz, sz.div_ceil(4096) * 4096).with_file_id(FileId::new(i + 1, 0)),
-            );
-        }
+    // The benchmark's synthetic tree (`examples/bench.rs`), 2M entries.
+    mod synth {
+        use crate::{Entry, EntryFlags, EntryId, FileId, IndexBuilder};
+        include!("../../examples/common/synth.rs");
     }
+    let mut r = synth::Rng(synth::SEED);
+    let mut b = IndexBuilder::new(info(false));
+    synth::populate(&mut b, &mut r, 2_000_000);
     let idx = b.finish().unwrap();
     let u = idx.memory_usage();
-    let per = u.column_bytes_per_entry();
-    assert!(per < 64.0, "{per} bytes/entry: {u:?}");
+    let per = u.total_bytes_per_entry();
+    assert!(per < 64.0, "{per} bytes/entry in total: {u:?}");
 }

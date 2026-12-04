@@ -83,44 +83,40 @@ impl Index {
         fits(self)
     }
 
-    /// Append a name record to both blobs. Returns its offset and the special fold, if any.
-    fn append_record(&mut self, name: &str) -> (u32, Option<Box<str>>) {
+    /// Append a name record to the blob. Returns its (offset, length).
+    fn append_record(&mut self, name: &str) -> (u32, u32) {
         let pos = self.c.names.len() as u32;
         self.c.names.extend_from_slice(name.as_bytes());
         self.c.names.push(0);
-        let mut buf = vec![0u8; name.len()];
-        let special = fold_record(name, &mut buf);
-        self.c.folded.extend_from_slice(&buf);
-        self.c.folded.push(0);
-        (pos, special)
+        (pos, name.len() as u32)
     }
 
-    fn set_special(&mut self, s: u32, special: Option<Box<str>>) {
-        let f = self.fl(s);
-        match special {
-            Some(fold) => {
+    /// Record `name`'s special fold (or its absence) for slot `s`.
+    fn set_special(&mut self, s: u32, name: &str) {
+        let f = self.fl(s) & !(F_SPECIAL | F_FOLD_ASCII);
+        match special_of(name) {
+            Some((fold, adds)) => {
                 self.s.special.insert(s, fold);
-                self.set_flags(s, f | F_SPECIAL);
+                self.set_flags(s, f | special_bits(adds));
             }
             None => {
                 self.s.special.remove(&s);
-                self.set_flags(s, f & !F_SPECIAL);
+                self.set_flags(s, f);
             }
         }
     }
 
     /// Give an existing slot a new name (appended to the tail).
     fn relocate_name(&mut self, x: u32, name: &str) {
-        let (pos, special) = self.append_record(name);
+        let span = self.append_record(name);
         if x < self.s.main_slots {
-            self.s.renamed.insert(x, pos);
+            self.s.renamed.insert(x, span);
             let f = self.fl(x);
             self.set_flags(x, f | F_RELOCATED);
-        } else {
-            self.c.name_off.set(x as usize, pos);
+        } else if let Some(t) = self.s.tail_names.get_mut((x - self.s.main_slots) as usize) {
+            *t = span;
         }
-        self.s.tail_owner.push((pos, x));
-        self.set_special(x, special);
+        self.set_special(x, name);
         self.s.churn += 1;
     }
 
@@ -140,9 +136,20 @@ impl Index {
             // `s` may sit in `id_sorted` under `old`: remember the key it is sorted by.
             self.s.id_orig.entry(s).or_insert(old);
         }
-        self.c.fid_lo.set(s as usize, fid.lo);
-        let h = enc_hi(&mut self.s, s, fid.hi);
+        let (lo, h) = enc_fid(&mut self.s, s, fid);
+        self.c.fid_lo.set(s as usize, lo);
         self.c.fid_hi.set(s as usize, h);
+    }
+
+    fn set_nlink(&mut self, s: u32, n: u32) {
+        let bits = enc_nlink(&mut self.s, s, n);
+        let f = self.fl(s);
+        self.set_flags(s, (f & !F_NLINK) | bits);
+    }
+
+    fn set_modified(&mut self, s: u32, t: i64) {
+        let code = enc_time(&mut self.s.big_modified, s, t);
+        self.c.modified.set(s as usize, code);
     }
 
     fn group_join(&mut self, fid: FileId, s: u32) {
@@ -224,32 +231,30 @@ impl Index {
         let s = self.slot_count() as u32;
         let is_dir = entry.is_dir();
         let fid = entry.file_id;
-        let mut flags = entry.flags.0 & F_PUBLIC;
+        let mut flags = (entry.flags.0 & F_PUBLIC) | enc_nlink(&mut self.s, s, entry.nlink);
         if !is_dir && !fid.is_none() {
             flags |= F_UNCOUNTED; // contributes nothing until `regroup` says so
         }
-        let (pos, special) = self.append_record(name);
+        let span = self.append_record(name);
         self.c.parent.push(p);
         self.c.flags.push(flags);
-        self.c.name_off.push(pos);
+        self.s.tail_names.push(span);
         let l = enc_logical(&mut self.s, s, entry.logical);
         let a = enc_alloc(&mut self.s, s, entry.allocated, entry.logical);
         self.c.logical.push(l);
         self.c.alloc.push(a);
-        self.c.modified.push(entry.modified);
-        self.c.created.push(entry.created);
-        self.c.fid_lo.push(fid.lo);
-        let h = enc_hi(&mut self.s, s, fid.hi);
+        let m = enc_time(&mut self.s.big_modified, s, entry.modified);
+        let c = enc_time(&mut self.s.big_created, s, entry.created);
+        self.c.modified.push(m);
+        self.c.created.push(c);
+        let (lo, h) = enc_fid(&mut self.s, s, fid);
+        self.c.fid_lo.push(lo);
         self.c.fid_hi.push(h);
-        let nl = enc_nlink(&mut self.s, s, entry.nlink);
-        self.c.nlink.push(nl);
         self.push_dir_bit(is_dir);
-        self.s.tail_owner.push((pos, s));
-        self.set_special(s, special);
+        self.set_special(s, name);
         if is_dir {
             let start = self.c.child_list.len() as u32;
             self.c.d_child_start.push(start);
-            self.c.d_child_len.push(0);
             self.c.d_count.push(0);
             self.c.d_logical.push(entry.logical);
             self.c.d_alloc.push(entry.allocated);
@@ -278,18 +283,18 @@ impl Index {
         let (l, a) = self.contrib(x);
         self.adjust_own(x, Delta::bytes(l, a).neg());
 
-        let keep = self.fl(x) & (F_DIR | F_RELOCATED | F_SPECIAL | F_MOVED);
+        let keep = self.fl(x) & (F_DIR | F_RELOCATED | F_SPECIAL | F_FOLD_ASCII | F_MOVED);
         let mut flags = (entry.flags.0 & F_PUBLIC & !F_DIR) | keep;
         if !is_dir && !new_fid.is_none() {
             flags |= F_UNCOUNTED;
         }
         self.set_flags(x, flags);
         self.set_sizes(x, entry.logical, entry.allocated);
-        self.c.modified.set(x as usize, entry.modified);
-        self.c.created.set(x as usize, entry.created);
+        self.set_modified(x, entry.modified);
+        let c = enc_time(&mut self.s.big_created, x, entry.created);
+        self.c.created.set(x as usize, c);
         self.set_fid(x, new_fid);
-        let nl = enc_nlink(&mut self.s, x, entry.nlink);
-        self.c.nlink.set(x as usize, nl);
+        self.set_nlink(x, entry.nlink);
         if self.name_bytes(x) != name.as_bytes() {
             self.relocate_name(x, name);
         }
@@ -389,8 +394,7 @@ impl Index {
             if Some(o.0) == except {
                 continue;
             }
-            let nl = enc_nlink(&mut self.s, o.0, n);
-            self.c.nlink.set(o.0 as usize, nl);
+            self.set_nlink(o.0, n);
             let f = self.fl(o.0);
             let h = EntryFlags::HARDLINKED.0;
             self.set_flags(o.0, if n > 1 { f | h } else { f & !h });
@@ -469,7 +473,7 @@ impl Index {
                 let (bl, ba) = self.contrib(x);
                 self.set_sizes(x, *logical, *allocated);
                 if *modified != 0 {
-                    self.c.modified.set(x as usize, *modified);
+                    self.set_modified(x, *modified);
                 }
                 let (al, aa) = self.contrib(x);
                 self.adjust_own(x, Delta::bytes(al, aa).minus(Delta::bytes(bl, ba)));
@@ -478,10 +482,10 @@ impl Index {
             FsChange::AttrsChanged { target, flags, modified } => {
                 let Some(id) = self.resolve(target) else { return ApplyOutcome::Unresolved };
                 let x = id.0;
-                let keep = self.fl(x) & (F_DIR | F_DELETED | F_INTERNAL);
+                let keep = self.fl(x) & (F_DIR | F_DELETED | F_INTERNAL | F_NLINK);
                 self.set_flags(x, (flags.0 & F_PUBLIC & !F_DIR) | keep);
                 if *modified != 0 {
-                    self.c.modified.set(x as usize, *modified);
+                    self.set_modified(x, *modified);
                 }
                 ApplyOutcome::Done(id)
             }

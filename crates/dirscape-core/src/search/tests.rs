@@ -586,3 +586,161 @@ fn unknown_in_directory_matches_nothing() {
     assert_eq!(run(&[&idx], "in:\"/no/such/dir\"", &opts()).total_matches, 0);
     assert_eq!(run(&[&idx], "!in:\"/no/such/dir\" type:file", &opts()).total_matches, 5);
 }
+
+// ----- case-insensitive matcher vs. fold-then-search ------------------------------------------
+
+/// Pieces that stress folding: Turkish dotted/dotless i, German sharp s, Greek sigma (final
+/// sigma depends on context), combining marks, emoji (with ZWJ and variation selectors),
+/// letter-like symbols that fold to ASCII (KELVIN SIGN) or out of their block (OHM, ANGSTROM),
+/// a titlecase digraph, and plain ASCII that collides with them.
+const FOLD_PIECES: &[&str] = &[
+    "k", "K", "i", "I", "s", "S", "ss", "SS", "is", "IS", "kelvin", "a", "x", ".", "_", "1",
+    "\u{130}", "\u{131}", "\u{df}", "\u{1E9E}", "\u{3A3}", "\u{3C3}", "\u{3C2}",
+    "\u{39F}\u{394}\u{39F}\u{3A3}", "\u{3AC}", "e\u{301}", "\u{301}", "\u{307}", "a\u{30A}",
+    "\u{212A}", "\u{212B}", "\u{C5}", "\u{2126}", "\u{1FBC}", "\u{1C5}", "\u{FB03}", "\u{1F600}",
+    "\u{1F44D}\u{1F3FD}", "\u{1F3F3}\u{FE0F}\u{200D}\u{1F308}", "\u{C9}", ".TXT", ".txt", ".\u{3A3}",
+];
+
+fn fold_piece_name(r: &mut Rng) -> String {
+    let mut s = String::new();
+    for _ in 0..1 + r.below(5) {
+        s.push_str(r.pick(FOLD_PIECES));
+    }
+    s
+}
+
+/// A char-boundary substring of `s` (never empty), with a random case change.
+fn fold_pattern(r: &mut Rng, s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let a = r.below(c.len() as u64) as usize;
+    let b = a + 1 + r.below((c.len() - a) as u64) as usize;
+    let p: String = c[a..b].iter().collect();
+    match r.below(3) {
+        0 => p.to_uppercase(),
+        1 => p.to_lowercase(),
+        _ => p,
+    }
+}
+
+/// The fold source of a name as the index stores it (see `Index::fold_src`).
+fn fold_src_of(name: &str) -> Vec<u8> {
+    match crate::index::special_of(name) {
+        Some((f, _)) => f.into_string().into_bytes(),
+        None => name.as_bytes().to_vec(),
+    }
+}
+
+#[test]
+fn ci_matcher_matches_fold_then_search() {
+    let mut r = Rng::new(77);
+    for _ in 0..40_000 {
+        let name = fold_piece_name(&mut r);
+        let pat = if r.chance(60) {
+            fold_pattern(&mut r, &name)
+        } else {
+            let other = fold_piece_name(&mut r);
+            fold_pattern(&mut r, &other)
+        };
+        let (fname, fpat) = (fold_name(&name), fold_name(&pat));
+        let src = fold_src_of(&name);
+        let p = fpat.as_bytes();
+        let ctx = format!("{name:?} / {pat:?}");
+        assert_eq!(crate::ci::eq(&src, p), fname == fpat, "eq {ctx}");
+        assert_eq!(crate::ci::starts_with(&src, p), fname.starts_with(&fpat), "prefix {ctx}");
+        assert_eq!(crate::ci::ends_with(&src, p), fname.ends_with(&fpat), "suffix {ctx}");
+        assert_eq!(crate::ci::CiFinder::new(p).find(&src), fname.find(&fpat), "find {ctx}");
+        let mut low = Vec::new();
+        crate::ci::push_lower(&mut low, &src);
+        assert_eq!(low, fname.as_bytes(), "lowered source {ctx}");
+        let other = fold_piece_name(&mut r);
+        assert_eq!(
+            crate::ci::cmp(&src, &fold_src_of(&other)),
+            fname.as_bytes().cmp(fold_name(&other).as_bytes()),
+            "cmp {ctx} vs {other:?}"
+        );
+    }
+}
+
+#[test]
+fn only_kelvin_and_dotted_capital_i_fold_to_ascii() {
+    // `F_FOLD_ASCII` covers exactly these; every other non-ASCII character lowercases to
+    // non-ASCII, and no character lowercases to an ASCII capital (so a fold is already
+    // ASCII-lowercase, and lowering its source again changes nothing).
+    let mut to_ascii = Vec::new();
+    for c in (0..=0x10FFFFu32).filter_map(char::from_u32) {
+        let low: String = c.to_lowercase().collect();
+        assert!(!low.bytes().any(|b| b.is_ascii_uppercase()), "{c:?} lowercases to an ASCII capital");
+        if !c.is_ascii() && low.bytes().any(|b| b.is_ascii()) {
+            to_ascii.push(c);
+        }
+    }
+    assert_eq!(to_ascii, ['\u{130}', '\u{212A}']);
+}
+
+#[test]
+fn unicode_names_match_fold_reference() {
+    for seed in 1..=30u64 {
+        let mut r = Rng::new(seed);
+        let mut b = IndexBuilder::new(info(1, false));
+        let mut dirs = vec![EntryId::ROOT];
+        let mut used: std::collections::HashSet<(u32, String)> = Default::default();
+        for i in 0..250u64 {
+            let parent = *r.pick(&dirs);
+            let name = fold_piece_name(&mut r);
+            if !used.insert((parent.0, fold_name(&name))) {
+                continue;
+            }
+            let dir = r.chance(20);
+            let id = b.add(parent, &name, rand_entry(&mut r, dir, 1000 + i));
+            if dir {
+                dirs.push(id);
+            }
+        }
+        let mut a = b.finish().unwrap();
+        for round in 0..4 {
+            let ids: Vec<EntryId> = a.iter_ids().skip(1).collect();
+            for _ in 0..25 {
+                let src = if r.chance(70) {
+                    a.name(*r.pick(&ids)).unwrap().to_string()
+                } else {
+                    fold_piece_name(&mut r)
+                };
+                let p = fold_pattern(&mut r, &src);
+                let q = match r.below(8) {
+                    0 | 1 => format!("\"{p}\""),
+                    2 => format!("exact:\"{p}\""),
+                    3 => format!("startswith:\"{p}\""),
+                    4 => format!("endswith:\"{p}\""),
+                    5 => format!("*{p}*"),
+                    6 => format!("case:\"{p}\""),
+                    _ => format!("ext:{}", r.pick(&["txt", "\u{3c3}", "TXT", "\u{3a3}"])),
+                };
+                assert_agrees(&[&a], &q, &format!("seed {seed} round {round}"));
+            }
+            // Churn: renames and creates put names in the tail and in the fold overrides.
+            for _ in 0..30 {
+                let target = *r.pick(&ids);
+                let ch = if r.chance(50) {
+                    let Some(parent) = a.path(*r.pick(&dirs)) else { continue };
+                    FsChange::Created {
+                        parent: Locator::path(parent),
+                        name: fold_piece_name(&mut r),
+                        entry: rand_entry(&mut r, false, 5000),
+                    }
+                } else {
+                    let Some(path) = a.path(target) else { continue };
+                    let Some(parent) = path.parent().map(|p| p.to_path_buf()) else { continue };
+                    FsChange::Renamed {
+                        target: Locator::path(path),
+                        new_parent: Locator::path(parent),
+                        new_name: fold_piece_name(&mut r),
+                    }
+                };
+                a.apply(&ch);
+            }
+            if round == 1 {
+                a.reorganize().unwrap();
+            }
+        }
+    }
+}

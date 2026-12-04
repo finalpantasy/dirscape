@@ -3,75 +3,111 @@
 use super::*;
 use rayon::prelude::*;
 
-/// Write the folded form of `name` into `out` (same byte length as `name`). Returns the real
-/// fold when it cannot be stored in place (length changes, or the name contains NUL); `out` is
-/// then filled with `0xFF`, which never occurs in UTF-8 and so never matches a search needle.
-pub(crate) fn fold_record(name: &str, out: &mut [u8]) -> Option<Box<str>> {
-    let b = name.as_bytes();
-    debug_assert_eq!(b.len(), out.len());
-    if memchr::memchr(0, b).is_none() {
-        if b.is_ascii() {
-            for (o, &c) in out.iter_mut().zip(b) {
-                *o = c.to_ascii_lowercase();
-            }
-            return None;
-        }
-        let f = fold_name(name);
-        if f.len() == b.len() {
-            out.copy_from_slice(f.as_bytes());
-            return None;
-        }
-        out.fill(0xFF);
-        return Some(f.into_boxed_str());
+/// The fold of `name` when it is not the name's ASCII lowercase (the name is then `F_SPECIAL`),
+/// and whether that fold turns a non-ASCII character into ASCII (`F_FOLD_ASCII`).
+pub(crate) fn special_of(name: &str) -> Option<(Box<str>, bool)> {
+    if name.is_ascii() {
+        return None;
     }
-    out.fill(0xFF);
-    Some(fold_name(name).into_boxed_str())
+    let f = fold_name(name);
+    let same = f.len() == name.len()
+        && f.bytes().zip(name.bytes()).all(|(a, b)| a == b.to_ascii_lowercase());
+    if same {
+        return None;
+    }
+    let adds_ascii = name.chars().any(|c| !c.is_ascii() && c.to_lowercase().any(|d| d.is_ascii()));
+    Some((f.into_boxed_str(), adds_ascii))
+}
+
+/// Flag bits for `special_of`'s result.
+pub(crate) fn special_bits(adds_ascii: bool) -> u32 {
+    F_SPECIAL | if adds_ascii { F_FOLD_ASCII } else { 0 }
 }
 
 pub(crate) struct Blobs {
-    pub name_off: Vec<u32>,
     pub names: Vec<u8>,
-    pub folded: Vec<u8>,
-    pub special: Vec<(u32, Box<str>)>,
+    pub name_len: Vec<u8>,
+    pub name_base: Vec<u32>,
+    pub long_names: HashMap<u32, u32>,
+    /// Special slots (ascending), their folds and `F_FOLD_ASCII`.
+    pub special: Vec<(u32, Box<str>, bool)>,
+}
+
+/// The main-region special store: (slots, fold offsets, folds).
+pub(crate) struct SpecialStore {
+    pub slot: Vec<u32>,
+    pub off: Vec<u32>,
+    pub fold: Vec<u8>,
+}
+
+pub(crate) fn special_store(sp: &[(u32, Box<str>, bool)]) -> Result<SpecialStore> {
+    let mut st = SpecialStore {
+        slot: Vec::with_capacity(sp.len()),
+        off: Vec::with_capacity(sp.len() + 1),
+        fold: Vec::with_capacity(sp.iter().map(|x| x.1.len()).sum()),
+    };
+    st.off.push(0);
+    for (s, f, _) in sp {
+        st.slot.push(*s);
+        st.fold.extend_from_slice(f.as_bytes());
+        let end = u32::try_from(st.fold.len())
+            .map_err(|_| Error::Build("case-folded names exceed 4 GiB in total".into()))?;
+        st.off.push(end);
+    }
+    Ok(st)
 }
 
 const CHUNK: usize = 1 << 15;
+const _: () = assert!(CHUNK.is_multiple_of(NAME_GROUP));
 
 /// Normalized (slot-ordered) layout parts; see `Index::normalized_parts`.
 pub(crate) struct NormParts {
     pub flags: Vec<u32>,
-    pub name_off: Vec<u32>,
     pub names: Vec<u8>,
-    pub folded: Vec<u8>,
+    pub name_len: Vec<u8>,
+    pub name_base: Vec<u32>,
+    pub long_names: HashMap<u32, u32>,
+    pub sp: SpecialStore,
     pub child_list: Vec<u32>,
     pub child_start: Vec<u32>,
-    pub child_len: Vec<u32>,
+    pub child_count: Vec<u32>,
     pub id_sorted: Vec<EntryId>,
-    pub special: HashMap<u32, Box<str>>,
 }
 
-/// Lay out `n` names (slot order) as `\0name\0name\0...` twice (original and folded).
+/// Lay out `n` names (slot order) as `\0name\0name\0...` with their lengths, group offsets and
+/// special folds.
 pub(crate) fn build_blobs<'a, F>(n: usize, name_of: F) -> Result<Blobs>
 where
     F: Fn(usize) -> &'a str + Sync,
 {
     let mut name_off = Vec::with_capacity(n);
+    let mut name_len = Vec::with_capacity(n);
+    let mut name_base = Vec::with_capacity(n.div_ceil(NAME_GROUP));
+    let mut long_names = HashMap::new();
     let mut pos: u64 = 1;
     for i in 0..n {
+        if i.is_multiple_of(NAME_GROUP) {
+            name_base.push(pos as u32);
+        }
         name_off.push(pos as u32);
-        pos += name_of(i).len() as u64 + 1;
+        let l = name_of(i).len();
+        if l >= usize::from(LEN_LONG) {
+            name_len.push(LEN_LONG);
+            long_names.insert(i as u32, l as u32);
+        } else {
+            name_len.push(l as u8);
+        }
+        pos += l as u64 + 1;
         if pos > u64::from(u32::MAX) {
             return Err(Error::Build("entry names exceed 4 GiB in total".into()));
         }
     }
     let total = pos as usize;
     let mut names = vec![0u8; total];
-    let mut folded = vec![0u8; total];
 
     let mut parts = Vec::with_capacity(n / CHUNK + 1);
     {
         let mut rest_n: &mut [u8] = &mut names[..];
-        let mut rest_f: &mut [u8] = &mut folded[..];
         let mut base = 0usize;
         let mut s = 0usize;
         while s < n {
@@ -80,33 +116,30 @@ where
             let end = if e < n { name_off[e] as usize } else { total };
             let (_, rn) = std::mem::take(&mut rest_n).split_at_mut(start - base);
             let (cn, rn) = rn.split_at_mut(end - start);
-            let (_, rf) = std::mem::take(&mut rest_f).split_at_mut(start - base);
-            let (cf, rf) = rf.split_at_mut(end - start);
             rest_n = rn;
-            rest_f = rf;
             base = end;
-            parts.push((s, e, start, cn, cf));
+            parts.push((s, e, start, cn));
             s = e;
         }
     }
     let name_off_ref = &name_off;
-    let special: Vec<(u32, Box<str>)> = parts
+    let mut special: Vec<(u32, Box<str>, bool)> = parts
         .into_par_iter()
-        .flat_map_iter(|(s, e, start, cn, cf)| {
+        .flat_map_iter(|(s, e, start, cn)| {
             let mut sp = Vec::new();
             for i in s..e {
                 let nm = name_of(i);
                 let o = name_off_ref[i] as usize - start;
-                let l = nm.len();
-                cn[o..o + l].copy_from_slice(nm.as_bytes());
-                if let Some(f) = fold_record(nm, &mut cf[o..o + l]) {
-                    sp.push((i as u32, f));
+                cn[o..o + nm.len()].copy_from_slice(nm.as_bytes());
+                if let Some((f, adds)) = special_of(nm) {
+                    sp.push((i as u32, f, adds));
                 }
             }
             sp
         })
         .collect();
-    Ok(Blobs { name_off, names, folded, special })
+    special.sort_unstable_by_key(|x| x.0);
+    Ok(Blobs { names, name_len, name_base, long_names, special })
 }
 
 /// Rank structure for the DIR bits of `flags`. Returns (bits, cum, number of directories).
@@ -180,48 +213,40 @@ impl Index {
     {
         let n = raw.parent.len();
         let blobs = build_blobs(n, name_of)?;
-        let RawCols {
-            parent,
-            mut flags,
-            logical,
-            alloc,
-            modified,
-            created,
-            fid_lo,
-            fid_hi,
-            nlink,
-            mut side,
-        } = raw;
-        for (s, f) in blobs.special {
-            flags[s as usize] |= F_SPECIAL;
-            side.special.insert(s, f);
+        let RawCols { parent, mut flags, logical, alloc, modified, created, fid_lo, fid_hi, mut side } =
+            raw;
+        for (s, _, adds) in &blobs.special {
+            flags[*s as usize] |= special_bits(*adds);
         }
+        let sp = special_store(&blobs.special)?;
         let (bits, cum, ndirs) = build_rank(&flags);
         let (child_list, start, cnt) = build_csr(&parent, &flags, &bits, &cum, ndirs);
         side.main_slots = n as u32;
         side.main_end = blobs.names.len() as u32;
+        side.long_names = blobs.long_names;
         let mut idx = Index {
             info,
             meta,
             c: Cols {
                 parent: parent.into(),
                 flags: flags.into(),
-                name_off: blobs.name_off.into(),
+                name_len: blobs.name_len.into(),
+                name_base: blobs.name_base.into(),
                 logical: logical.into(),
                 alloc: alloc.into(),
                 modified: modified.into(),
                 created: created.into(),
                 fid_lo: fid_lo.into(),
                 fid_hi: fid_hi.into(),
-                nlink: nlink.into(),
                 child_list: child_list.into(),
                 id_sorted: Col::default(),
                 names: blobs.names.into(),
-                folded: blobs.folded.into(),
+                sp_slot: sp.slot.into(),
+                sp_off: sp.off.into(),
+                sp_fold: sp.fold.into(),
                 dir_bits: bits.into(),
                 dir_cum: cum.into(),
                 d_child_start: start.into(),
-                d_child_len: cnt.clone().into(),
                 d_count: cnt.into(),
                 d_logical: vec![0u64; ndirs].into(),
                 d_alloc: vec![0u64; ndirs].into(),
@@ -349,15 +374,14 @@ impl Index {
         let blobs = build_blobs(n, |i| if self.live_slot(i as u32) { self.name_str(i as u32) } else { "" })?;
         let mut flags = self.c.flags.as_slice().to_vec();
         for f in flags.iter_mut() {
-            *f &= !(F_RELOCATED | F_MOVED | F_SPECIAL);
+            *f &= !(F_RELOCATED | F_MOVED | F_SPECIAL | F_FOLD_ASCII);
         }
-        let mut special = HashMap::with_capacity(blobs.special.len());
-        for (s, f) in blobs.special {
-            flags[s as usize] |= F_SPECIAL;
-            special.insert(s, f);
+        for (s, _, adds) in &blobs.special {
+            flags[*s as usize] |= special_bits(*adds);
         }
+        let sp = special_store(&blobs.special)?;
         let ndirs = self.c.d_count.len();
-        let (child_list, child_start, child_len) = build_csr(
+        let (child_list, child_start, child_count) = build_csr(
             self.c.parent.as_slice(),
             &flags,
             self.c.dir_bits.as_slice(),
@@ -366,14 +390,15 @@ impl Index {
         );
         Ok(NormParts {
             flags,
-            name_off: blobs.name_off,
             names: blobs.names,
-            folded: blobs.folded,
+            name_len: blobs.name_len,
+            name_base: blobs.name_base,
+            long_names: blobs.long_names,
+            sp,
             child_list,
             child_start,
-            child_len,
+            child_count,
             id_sorted: self.build_id_sorted(),
-            special,
         })
     }
 
@@ -393,19 +418,22 @@ impl Index {
         let n = self.slot_count();
         let p = self.normalized_parts()?;
         self.c.flags = p.flags.into();
-        self.c.name_off = p.name_off.into();
         self.c.names = p.names.into();
-        self.c.folded = p.folded.into();
+        self.c.name_len = p.name_len.into();
+        self.c.name_base = p.name_base.into();
+        self.c.sp_slot = p.sp.slot.into();
+        self.c.sp_off = p.sp.off.into();
+        self.c.sp_fold = p.sp.fold.into();
         self.c.child_list = p.child_list.into();
         self.c.d_child_start = p.child_start.into();
-        self.c.d_child_len = p.child_len.clone().into();
-        self.c.d_count = p.child_len.into();
+        self.c.d_count = p.child_count.into();
         self.c.id_sorted = p.id_sorted.into();
-        self.s.special = p.special;
+        self.s.long_names = p.long_names;
+        self.s.special.clear();
         self.s.main_slots = n as u32;
         self.s.main_end = self.c.names.len() as u32;
         self.s.renamed.clear();
-        self.s.tail_owner.clear();
+        self.s.tail_names.clear();
         self.s.extra_children.clear();
         self.s.dirty_groups.clear();
         self.s.id_orig.clear();
@@ -413,6 +441,8 @@ impl Index {
         self.s.big_alloc = self.live_side(&self.s.big_alloc);
         self.s.big_nlink = self.live_side(&self.s.big_nlink);
         self.s.big_hi = self.live_side(&self.s.big_hi);
+        self.s.big_modified = self.live_side(&self.s.big_modified);
+        self.s.big_created = self.live_side(&self.s.big_created);
         self.s.churn = 0;
         Ok(())
     }
@@ -420,7 +450,8 @@ impl Index {
     /// True when blobs, child lists and the id list are in slot order with no pending churn.
     pub(crate) fn is_normalized(&self) -> bool {
         self.s.main_slots as usize == self.slot_count()
-            && self.s.tail_owner.is_empty()
+            && self.s.tail_names.is_empty()
+            && self.s.special.is_empty()
             && self.s.renamed.is_empty()
             && self.s.extra_children.is_empty()
             && self.s.dirty_groups.is_empty()
@@ -445,35 +476,19 @@ impl Index {
         let mut raw = RawCols::with_capacity(m);
         raw.side.hi_table = self.s.hi_table.clone();
         raw.side.hi_lookup = self.s.hi_lookup.clone();
-        for (j, &s) in old_of.iter().enumerate() {
-            let j = j as u32;
-            let si = s as usize;
-            let p = self.c.parent.get(si);
-            raw.parent.push(if p == NONE { NONE } else { remap[p as usize].0 });
-            raw.flags.push(self.c.flags.get(si) & !(F_INTERNAL));
-            let l = self.c.logical.get(si);
-            if l == LOG_BIG {
-                raw.side.big_logical.insert(j, self.logical_of(s));
-            }
-            raw.logical.push(l);
-            let a = self.c.alloc.get(si);
-            if a == ALLOC_BIG {
-                raw.side.big_alloc.insert(j, self.alloc_of(s));
-            }
-            raw.alloc.push(a);
-            raw.modified.push(self.c.modified.get(si));
-            raw.created.push(self.c.created.get(si));
-            raw.fid_lo.push(self.c.fid_lo.get(si));
-            let h = self.c.fid_hi.get(si);
-            if h == HI_BIG {
-                raw.side.big_hi.insert(j, self.fid_of(s).hi);
-            }
-            raw.fid_hi.push(h);
-            let nl = self.c.nlink.get(si);
-            if nl == NLINK_BIG {
-                raw.side.big_nlink.insert(j, self.nlink_of(s));
-            }
-            raw.nlink.push(nl);
+        for &s in &old_of {
+            let p = self.c.parent.get(s as usize);
+            let e = Entry {
+                parent: EntryId::NONE,
+                flags: EntryFlags(self.fl(s) & F_PUBLIC),
+                logical: self.logical_of(s),
+                allocated: self.alloc_of(s),
+                modified: self.modified_of(s),
+                created: self.created_of(s),
+                file_id: self.fid_of(s),
+                nlink: self.nlink_of(s),
+            };
+            raw.push_entry(if p == NONE { NONE } else { remap[p as usize].0 }, &e);
         }
         let mut meta = self.meta.clone();
         meta.generation = meta.generation.wrapping_add(1);
@@ -503,14 +518,13 @@ impl Index {
         }
         for len in [
             c.flags.len(),
-            c.name_off.len(),
+            c.name_len.len(),
             c.logical.len(),
             c.alloc.len(),
             c.modified.len(),
             c.created.len(),
             c.fid_lo.len(),
             c.fid_hi.len(),
-            c.nlink.len(),
         ] {
             if len != n {
                 return bad("column length mismatch");
@@ -528,7 +542,6 @@ impl Index {
         }
         for len in [
             c.d_child_start.len(),
-            c.d_child_len.len(),
             c.d_count.len(),
             c.d_logical.len(),
             c.d_alloc.len(),
@@ -560,39 +573,84 @@ impl Index {
         if live != self.live {
             return bad("live count mismatch");
         }
-        // Names: monotonic offsets into well-formed blobs.
+        // Names: records laid out by `name_base` + `name_len`, separated by NUL.
         let names = c.names.as_slice();
-        let folded = c.folded.as_slice();
-        if names.len() != folded.len()
-            || names.len() != self.s.main_end as usize
+        if names.len() != self.s.main_end as usize
             || names.is_empty()
             || self.s.main_slots as usize != n
+            || c.name_base.len() != n.div_ceil(NAME_GROUP)
+            || !self.s.tail_names.is_empty()
         {
             return bad("name blob size mismatch");
         }
         if std::str::from_utf8(names).is_err() {
             return bad("names are not UTF-8");
         }
-        if memchr::memchr_iter(0, folded).count() != n + 1 || folded[folded.len() - 1] != 0 {
-            return bad("name blob separators");
+        for (&s, &l) in &self.s.long_names {
+            if s as usize >= n || c.name_len.get(s as usize) != LEN_LONG || l < u32::from(LEN_LONG) {
+                return bad("long name table");
+            }
         }
-        let offs = c.name_off.as_slice();
-        let mut prev = 0usize;
-        for &o in offs {
-            let o = o as usize;
-            if o <= prev || o >= names.len() || folded[o - 1] != 0 || names[o - 1] != 0 {
+        // Special folds: exactly the live names whose fold is not their ASCII lowercase.
+        let (sp_slot, sp_off, sp_fold) =
+            (c.sp_slot.as_slice(), c.sp_off.as_slice(), c.sp_fold.as_slice());
+        if !self.s.special.is_empty()
+            || sp_off.len() != sp_slot.len() + 1
+            || sp_off.first() != Some(&0)
+            || sp_off.last().map(|&o| o as usize) != Some(sp_fold.len())
+            || sp_off.windows(2).any(|w| w[0] > w[1])
+            || sp_slot.windows(2).any(|w| w[0] >= w[1])
+        {
+            return bad("special fold store");
+        }
+        let mut pos = 1usize;
+        let mut k = 0usize;
+        for (s, &b) in c.name_len.as_slice().iter().enumerate() {
+            if s.is_multiple_of(NAME_GROUP) && c.name_base.get(s / NAME_GROUP) as usize != pos {
                 return bad("name offsets");
             }
-            prev = o;
-        }
-        for (s, f) in flags.iter().enumerate() {
-            if f & F_SPECIAL != 0 && f & F_DELETED == 0 && !self.s.special.contains_key(&(s as u32))
-            {
-                return bad("missing special fold");
+            let l = match b {
+                LEN_LONG => match self.s.long_names.get(&(s as u32)) {
+                    Some(&l) => l as usize,
+                    None => return bad("long name table"),
+                },
+                b => usize::from(b),
+            };
+            if names.get(pos - 1) != Some(&0) || names.get(pos + l) != Some(&0) {
+                return bad("name blob separators");
             }
+            let f = flags[s];
+            let listed = sp_slot.get(k) == Some(&(s as u32));
+            let name = &names[pos..pos + l];
+            pos += l + 1;
+            let want = if f & F_DELETED == 0 && !name.is_ascii() {
+                // Records are whole UTF-8 strings: the blob is UTF-8 and split at NUL bytes.
+                special_of(std::str::from_utf8(name).unwrap_or(""))
+            } else {
+                None
+            };
+            let ok = match (&want, listed) {
+                (None, false) => f & (F_SPECIAL | F_FOLD_ASCII) == 0 || f & F_DELETED != 0,
+                (Some((fold, adds)), true) => {
+                    let got = &sp_fold[sp_off[k] as usize..sp_off[k + 1] as usize];
+                    got == fold.as_bytes() && f & (F_SPECIAL | F_FOLD_ASCII) == special_bits(*adds)
+                }
+                _ => false,
+            };
+            if !ok {
+                return Err(Error::Corrupt(format!("special fold of entry {s}")));
+            }
+            k += usize::from(listed);
+        }
+        if pos != names.len() || k != sp_slot.len() {
+            return bad("name blob size mismatch");
         }
         // Child lists: every live non-root slot listed exactly once, under its parent.
         let list = c.child_list.as_slice();
+        let starts = c.d_child_start.as_slice();
+        if starts.windows(2).any(|w| w[0] > w[1]) || starts.last().is_some_and(|&e| e as usize > list.len()) {
+            return bad("child range out of bounds");
+        }
         let mut seen = vec![false; n];
         let mut listed = 0usize;
         let mut r = 0usize;
@@ -600,12 +658,11 @@ impl Index {
             if flags[s] & F_DIR == 0 {
                 continue;
             }
-            let st = c.d_child_start.get(r) as usize;
-            let ln = c.d_child_len.get(r) as usize;
-            let Some(kids) = list.get(st..st.saturating_add(ln)) else {
+            let (st, end) = self.child_range(r);
+            let Some(kids) = list.get(st..end) else {
                 return bad("child range out of bounds");
             };
-            if flags[s] & F_DELETED == 0 && c.d_count.get(r) as usize != ln {
+            if flags[s] & F_DELETED == 0 && c.d_count.get(r) as usize != end - st {
                 return bad("child count mismatch");
             }
             for &k in kids {

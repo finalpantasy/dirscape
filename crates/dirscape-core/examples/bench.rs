@@ -16,48 +16,11 @@ use dirscape_core::{
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-struct Rng(u64);
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-    fn below(&mut self, n: u64) -> u64 {
-        self.next() % n.max(1)
-    }
+mod synth {
+    use dirscape_core::{Entry, EntryFlags, EntryId, FileId, IndexBuilder};
+    include!("common/synth.rs");
 }
-
-const WORDS: &[&str] = &[
-    "report", "invoice", "photo", "img", "data", "backup", "notes", "project", "final", "draft",
-    "src", "main", "lib", "test", "config", "build", "cache", "log", "temp", "assets", "video",
-    "music", "track", "scan", "budget", "summary", "client", "design", "mock", "release",
-    "module", "index", "readme", "license", "setup", "update", "archive", "export", "import",
-    "sample", "Résumé", "Straße", "Ünïcode", "node_modules", "target", "debug", "vendor",
-];
-const EXTS: &[&str] = &[
-    "txt", "pdf", "jpg", "png", "rs", "js", "json", "md", "dll", "exe", "log", "mp4", "docx",
-    "xlsx", "zip", "html", "css", "ts", "py", "h", "c", "cpp", "o", "bin", "dat",
-];
-
-fn name(r: &mut Rng, dir: bool) -> String {
-    let mut s = String::new();
-    for i in 0..1 + r.below(3) {
-        if i > 0 {
-            s.push(['_', '-', ' ', '.'][r.below(4) as usize]);
-        }
-        s.push_str(WORDS[r.below(WORDS.len() as u64) as usize]);
-    }
-    if r.below(3) == 0 {
-        s.push_str(&r.below(10_000).to_string());
-    }
-    if !dir {
-        s.push('.');
-        s.push_str(EXTS[r.below(EXTS.len() as u64) as usize]);
-    }
-    s
-}
+use synth::Rng;
 
 fn pct(v: &mut [Duration], p: f64) -> Duration {
     v.sort();
@@ -76,55 +39,12 @@ fn main() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/bench-scratch")
     });
     let root = if cfg!(windows) { "C:\\bench" } else { "/bench" };
-    let mut r = Rng(0x9E37_79B9_7F4A_7C15);
+    let mut r = Rng(synth::SEED);
 
     // ---- build ------------------------------------------------------------------------------
     let t = Instant::now();
     let mut b = IndexBuilder::new(VolumeInfo::simple(VolumeId(1), "bench", root));
-    let mut dirs: Vec<EntryId> = vec![EntryId::ROOT];
-    // Depth of each entry in `dirs`; placement stays local but is capped at a realistic depth.
-    let mut depth: Vec<u32> = vec![0];
-    const MAX_DEPTH: u32 = 24;
-    let mut i = 0usize;
-    while b.len() < n {
-        // Mostly-local placement (recent directories), like a real tree walk.
-        let mut k = if dirs.len() > 64 && r.below(4) != 0 {
-            dirs.len() - 1 - r.below(64) as usize
-        } else {
-            r.below(dirs.len() as u64) as usize
-        };
-        while depth[k] >= MAX_DEPTH {
-            k = r.below(k as u64) as usize; // an earlier, usually shallower, directory
-        }
-        let pick = dirs[k];
-        let is_dir = r.below(100) < 9;
-        let nm = format!("{}{}", name(&mut r, is_dir), if r.below(2) == 0 { String::new() } else { format!("_{i}") });
-        let fid = FileId::new(i as u64 + 16, 0);
-        let mtime = 1_700_000_000_000_000 + r.below(400 * 86_400) as i64 * 1_000_000;
-        let e = if is_dir {
-            Entry::dir().with_file_id(fid).with_times(mtime, mtime)
-        } else {
-            let size = match r.below(10) {
-                0 => 0,
-                1..=6 => r.below(64 * 1024),
-                7 | 8 => r.below(16 << 20),
-                _ => r.below(4 << 30),
-            };
-            // A few hard links (same file id) and hidden files.
-            let fid = if r.below(200) == 0 { FileId::new(16 + r.below(i as u64 + 1), 0) } else { fid };
-            let mut e = Entry::file(size, size.div_ceil(4096) * 4096).with_file_id(fid).with_times(mtime, mtime);
-            if r.below(50) == 0 {
-                e = e.with_flags(EntryFlags::HIDDEN);
-            }
-            e
-        };
-        let id = b.add(pick, &nm, e);
-        if is_dir {
-            dirs.push(id);
-            depth.push(depth[k] + 1);
-        }
-        i += 1;
-    }
+    let (dirs, depth) = synth::populate(&mut b, &mut r, n);
     let build_add = t.elapsed();
     let t = Instant::now();
     let mut idx = b.finish().expect("build");
@@ -140,7 +60,7 @@ fn main() {
     );
     println!("build: add {:.0} ms, finish {:.0} ms", ms(build_add), ms(build_finish));
     println!(
-        "bytes/entry: columns {:.1}, names (both blobs) {:.1}, side {:.2}, total {:.1}",
+        "bytes/entry: columns {:.1}, names (blob + special folds) {:.1}, side {:.2}, total {:.1}",
         u.column_bytes_per_entry(),
         u.names as f64 / slots,
         u.side as f64 / slots,

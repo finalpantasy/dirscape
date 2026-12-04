@@ -35,7 +35,7 @@ Runs on Windows, macOS and Linux. Nothing here needs administrator or root right
 
 Global flags work on every command: `--json`, `--agent` (alias `--compact`), `--fields`, `--no-service`, `--root <dir>` (repeatable), `--logical`, `-q`.
 
-Sizes are on-disk (allocated) bytes unless `--logical` is given. Times are microseconds since the Unix epoch in JSON and local-time text otherwise.
+Sizes are on-disk (allocated) bytes unless `--logical` is given. Times are microseconds since the Unix epoch in JSON and local-time text otherwise. The index keeps file times to the whole second (fractions are dropped), except times before 1970 or after 2106, which it keeps exactly.
 
 ## Where answers come from
 

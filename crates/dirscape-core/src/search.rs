@@ -7,12 +7,14 @@
 //! 2. A *driver* picks the candidates; every candidate is then checked against the whole tree,
 //!    so drivers only have to be supersets:
 //!    * a needle driver: the most selective literal that every match must contain (from a name
-//!      term, a glob, the required literals of a regex, or `ext:` as `.ext\0`), searched with
-//!      `memchr::memmem` over the case-folded (or original) name blob in parallel chunks.
-//!      `\0` separators turn exact/prefix/suffix into plain needles (`\0name\0`, `\0pre`,
-//!      `suf\0`). Hits map back to entries by binary search over the monotonic name offsets.
-//!      Entries renamed or created since the last reorganize, and names whose fold changes
-//!      length, are checked individually;
+//!      term, a glob, the required literals of a regex, or `ext:` as `.ext\0`), searched over
+//!      the name blob in parallel chunks: `memchr::memmem` when case-sensitive, otherwise the
+//!      ASCII case-insensitive `ci::CiFinder` (a name's fold is its ASCII lowercase unless it is
+//!      `F_SPECIAL`). `\0` separators turn exact/prefix/suffix into plain needles (`\0name\0`,
+//!      `\0pre`, `suf\0`). Hits map back to entries through the group offsets and name
+//!      lengths. Entries renamed or created since the last reorganize, and special names the
+//!      blob cannot answer for (every special name for a non-ASCII needle, `F_FOLD_ASCII` ones
+//!      for an ASCII needle), are checked individually against their stored fold;
 //!    * a subtree driver for `in:` / `parent:` when that subtree is small;
 //!    * otherwise a parallel scan over all slots.
 //! 3. Each chunk keeps its best `offset + limit` hits (partial selection), then the chunks and
@@ -24,7 +26,8 @@
 
 use crate::error::{Error, Result};
 use crate::ids::{EntryFlags, EntryId, VolumeId};
-use crate::index::{F_DELETED, F_DIR, F_PUBLIC, F_RELOCATED, F_SPECIAL, Index};
+use crate::ci::{self, CiFinder};
+use crate::index::{F_DELETED, F_DIR, F_FOLD_ASCII, F_PUBLIC, F_RELOCATED, F_SPECIAL, Index, NAME_GROUP};
 use crate::query::{Expr, KindFilter, MatchMode, NumRange, Predicate, Query, TextMatch, TimeRange};
 use crate::util::{CancelToken, Micros, fold_name};
 use memchr::memmem;
@@ -142,7 +145,10 @@ struct Text {
     cs: bool,
     /// Pattern bytes (folded unless case-sensitive).
     pat: Vec<u8>,
+    /// Substring finder over already-folded (or, when `cs`, original) bytes.
     finder: memmem::Finder<'static>,
+    /// Substring finder over un-lowered fold sources (`Index::fold_src`).
+    cif: CiFinder,
     /// Glob (anchored, over folded/original bytes) or regex (over original bytes).
     re: Option<regex::bytes::Regex>,
 }
@@ -166,19 +172,39 @@ impl Text {
             mode: t.mode,
             cs: t.case_sensitive,
             finder: memmem::Finder::new(&pat).into_owned(),
+            cif: CiFinder::new(&pat),
             pat,
             re,
         })
     }
 
     /// `bytes` is folded unless `cs` (for Regex: the original bytes).
-    fn matches(&self, bytes: &[u8]) -> bool {
+    fn matches_folded(&self, bytes: &[u8]) -> bool {
         match self.mode {
             MatchMode::Substring => self.finder.find(bytes).is_some(),
             MatchMode::Exact => bytes == self.pat.as_slice(),
             MatchMode::Prefix => bytes.starts_with(&self.pat),
             MatchMode::Suffix => bytes.ends_with(&self.pat),
             MatchMode::Glob | MatchMode::Regex => self.re.as_ref().is_some_and(|r| r.is_match(bytes)),
+        }
+    }
+
+    /// Name match. `bytes` is the original name when `cs` (or for Regex), otherwise its fold
+    /// source, whose ASCII lowercase is the fold; `buf` is scratch space.
+    fn matches(&self, bytes: &[u8], buf: &mut Vec<u8>) -> bool {
+        if self.cs || self.mode == MatchMode::Regex {
+            return self.matches_folded(bytes);
+        }
+        match self.mode {
+            MatchMode::Substring => self.cif.find(bytes).is_some(),
+            MatchMode::Exact => ci::eq(bytes, &self.pat),
+            MatchMode::Prefix => ci::starts_with(bytes, &self.pat),
+            MatchMode::Suffix => ci::ends_with(bytes, &self.pat),
+            MatchMode::Glob | MatchMode::Regex => {
+                buf.clear();
+                ci::push_lower(buf, bytes);
+                self.re.as_ref().is_some_and(|r| r.is_match(buf))
+            }
         }
     }
 }
@@ -273,7 +299,7 @@ struct Plan {
     /// Top-level `in:`/`parent:` terms: (dir index, deep).
     subtrees: Vec<(usize, bool)>,
     /// First plain name term (pattern, case-sensitive) for the relevance class.
-    primary: Option<(Vec<u8>, bool)>,
+    primary: Option<(Vec<u8>, bool, CiFinder)>,
     needs_dupe: bool,
 }
 
@@ -318,7 +344,8 @@ impl Plan {
                         )
                     => {
                         let pat = if t.case_sensitive { t.pattern.clone() } else { fold_name(&t.pattern) };
-                        plan.primary = Some((pat.into_bytes(), t.case_sensitive));
+                        let cif = CiFinder::new(pat.as_bytes());
+                        plan.primary = Some((pat.into_bytes(), t.case_sensitive, cif));
                     }
                 _ => {}
             }
@@ -433,7 +460,7 @@ fn needles_for(p: &Predicate) -> Option<(Vec<Vec<u8>>, bool)> {
             };
             (needles, cs)
         }
-        Predicate::Ext(v) => (v.iter().map(|e| wrap(false, format!(".{e}").as_bytes(), true)).collect(), false),
+        Predicate::Ext(v) => (v.iter().map(|e| wrap(false, format!(".{}", fold_name(e)).as_bytes(), true)).collect(), false),
         _ => return None,
     };
     // A literal with an inner NUL, or an empty one, cannot drive the scan.
@@ -510,6 +537,12 @@ struct Scratch {
     /// Memo: directory slot -> length of its path below the root (Relevance scoring).
     plen: HashMap<u32, u32>,
     chain: Vec<u32>,
+    /// `full_path` memo: the last path built (`pbuf`), for case mode `pcs`, with its ancestors
+    /// root-side first (`pchain`) and the length of `pbuf` after each of them (`pends`).
+    pbuf: Vec<u8>,
+    pchain: Vec<u32>,
+    pends: Vec<usize>,
+    pcs: Option<bool>,
 }
 
 /// One match with its precomputed sort value.
@@ -565,8 +598,18 @@ impl<'a> Ctx<'a> {
         &self.root_prefix[usize::from(!cs)]
     }
 
+    /// The original name when `cs`, otherwise its fold source (see `Text::matches`).
     fn name_for(&self, s: u32, cs: bool) -> &[u8] {
-        if cs { self.idx.name_bytes(s) } else { self.idx.folded_bytes(s) }
+        if cs { self.idx.name_bytes(s) } else { self.idx.fold_src(s) }
+    }
+
+    /// Append the name (folded unless `cs`) to `out`.
+    fn push_name(&self, s: u32, cs: bool, out: &mut Vec<u8>) {
+        if cs {
+            out.extend_from_slice(self.idx.name_bytes(s));
+        } else {
+            ci::push_lower(out, self.idx.fold_src(s));
+        }
     }
 
     fn build_cache(&self, pat: &[u8], cs: bool) -> PathCache {
@@ -617,7 +660,7 @@ impl<'a> Ctx<'a> {
                         }
                         None => false,
                     };
-                    buf.extend_from_slice(self.name_for(c, cs));
+                    self.push_name(c, cs, &mut buf);
                     buf.push(self.sep);
                     contains[rc] = parent_contains || finder.find(&buf).is_some();
                     let t = &buf[buf.len().saturating_sub(k)..];
@@ -649,13 +692,38 @@ impl<'a> Ctx<'a> {
             sc.buf.extend_from_slice(&self.root_plain[usize::from(!cs)]);
             return;
         }
-        sc.buf.extend_from_slice(root);
-        for (i, &a) in sc.anc.iter().rev().enumerate() {
-            if i > 0 {
-                sc.buf.push(self.sep);
+        // Reuse the ancestors shared with the previous path (neighboring slots usually share
+        // most of them), then append the rest.
+        let k = sc.anc.len();
+        let mut j = 0;
+        if sc.pcs == Some(cs) {
+            let m = k.min(sc.pchain.len());
+            while j < m && sc.pchain[j] == sc.anc[k - 1 - j] {
+                j += 1;
             }
-            sc.buf.extend_from_slice(self.name_for(a, cs));
+        } else {
+            sc.pchain.clear();
+            sc.pends.clear();
+            sc.pcs = Some(cs);
         }
+        sc.pchain.truncate(j);
+        sc.pends.truncate(j);
+        if j == 0 {
+            sc.pbuf.clear();
+            sc.pbuf.extend_from_slice(root);
+        } else {
+            sc.pbuf.truncate(sc.pends[j - 1]);
+        }
+        for i in j..k {
+            let a = sc.anc[k - 1 - i];
+            if i > 0 {
+                sc.pbuf.push(self.sep);
+            }
+            self.push_name(a, cs, &mut sc.pbuf);
+            sc.pchain.push(a);
+            sc.pends.push(sc.pbuf.len());
+        }
+        sc.buf.extend_from_slice(&sc.pbuf);
     }
 
     /// Length of `Index::path(s)` in bytes, using the per-scratch directory memo so deep
@@ -665,7 +733,7 @@ impl<'a> Ctx<'a> {
         if s == 0 || s == u32::MAX {
             return root;
         }
-        let own = self.idx.record_len(self.idx.name_pos(s)) + 1;
+        let own = self.idx.name_len_of(s) + 1;
         own + self.dir_plen(self.idx.parent_slot(s), sc) + root
     }
 
@@ -685,7 +753,7 @@ impl<'a> Ctx<'a> {
         let mut acc = base;
         for i in (0..sc.chain.len()).rev() {
             let c = sc.chain[i];
-            acc += self.idx.record_len(self.idx.name_pos(c)) + 1;
+            acc += self.idx.name_len_of(c) + 1;
             sc.plen.insert(c, acc.min(u32::MAX as usize) as u32);
         }
         acc
@@ -708,10 +776,10 @@ impl<'a> Ctx<'a> {
         match p {
             P::Name(t) => {
                 let b = if t.mode == MatchMode::Regex { idx.name_bytes(s) } else { self.name_for(s, t.cs) };
-                t.matches(b)
+                t.matches(b, &mut sc.buf)
             }
-            P::Path(t, Some(ci)) => {
-                let cache = &self.caches[*ci];
+            P::Path(t, Some(k)) => {
+                let cache = &self.caches[*k];
                 if s == 0 {
                     return t.finder.find(&cache.root_path).is_some();
                 }
@@ -722,29 +790,29 @@ impl<'a> Ctx<'a> {
                 let (a, l) = cache.spans[rp];
                 sc.buf.clear();
                 sc.buf.extend_from_slice(&cache.tails[a as usize..(a + l) as usize]);
-                sc.buf.extend_from_slice(self.name_for(s, t.cs));
+                self.push_name(s, t.cs, &mut sc.buf);
                 t.finder.find(&sc.buf).is_some()
             }
             P::Path(t, None) => {
                 // Regex runs on original bytes with its own case handling.
                 let cs = t.cs || t.mode == MatchMode::Regex;
                 self.full_path(s, cs, sc);
-                t.matches(&sc.buf)
+                t.matches_folded(&sc.buf)
             }
             P::Ext(list) => {
-                let name = idx.folded_bytes(s);
+                let name = idx.fold_src(s);
                 match memchr::memrchr(b'.', name) {
                     Some(i) => {
                         let ext = &name[i + 1..];
-                        list.iter().any(|e| e.as_slice() == ext)
+                        list.iter().any(|e| ci::eq(ext, e))
                     }
                     None => false,
                 }
             }
             P::Size(r) => r.contains(if dir { idx.totals_of(s).logical } else { idx.logical_of(s) }),
             P::Alloc(r) => r.contains(if dir { idx.totals_of(s).allocated } else { idx.alloc_of(s) }),
-            P::Modified(a, b) => in_time(idx.c.modified.get(s as usize), *a, *b),
-            P::Created(a, b) => in_time(idx.c.created.get(s as usize), *a, *b),
+            P::Modified(a, b) => in_time(idx.modified_of(s), *a, *b),
+            P::Created(a, b) => in_time(idx.created_of(s), *a, *b),
             P::In(k) => match self.dirs[*k] {
                 Some(d) => {
                     let mut cur = s;
@@ -783,13 +851,18 @@ impl<'a> Ctx<'a> {
 
     /// Relevance class of a matching entry (see module docs).
     fn class(&self, s: u32) -> u32 {
-        let Some((pat, cs)) = &self.plan.primary else { return 0 };
+        let Some((pat, cs, cif)) = &self.plan.primary else { return 0 };
         let name = self.name_for(s, *cs);
-        if name == pat.as_slice() {
+        let (eq, pre, sub) = if *cs {
+            (name == pat.as_slice(), name.starts_with(pat), memmem::find(name, pat).is_some())
+        } else {
+            (ci::eq(name, pat), ci::starts_with(name, pat), cif.find(name).is_some())
+        };
+        if eq {
             3
-        } else if name.starts_with(pat) {
+        } else if pre {
             2
-        } else if memmem::find(name, pat).is_some() {
+        } else if sub {
             1
         } else {
             0
@@ -811,8 +884,8 @@ impl<'a> Ctx<'a> {
             SortKey::Allocated => {
                 i128::from(if dir { idx.totals_of(s).allocated } else { idx.alloc_of(s) })
             }
-            SortKey::Modified => i128::from(idx.c.modified.get(s as usize)),
-            SortKey::Created => i128::from(idx.c.created.get(s as usize)),
+            SortKey::Modified => i128::from(idx.modified_of(s)),
+            SortKey::Created => i128::from(idx.created_of(s)),
             SortKey::Path => {
                 self.full_path(s, false, sc);
                 text = Some(sc.buf.clone().into_boxed_slice());
@@ -939,12 +1012,51 @@ impl<'a> Ctx<'a> {
                 finish(chunks)
             }
             Driver::Needles { needles, cs } => {
-                let blob = if cs { idx.c.names.as_slice() } else { idx.c.folded.as_slice() };
-                let main = (idx.s.main_slots as usize).min(idx.c.name_off.len());
-                let offs = &idx.c.name_off.as_slice()[..main];
+                // One blob for both cases: case-insensitive needles are folded, and the
+                // `CiFinder`s ignore ASCII case, which is exact for every name whose fold is its
+                // ASCII lowercase. Special names are exact too for an ASCII needle (their ASCII
+                // runs and separators match their fold's) unless the fold turns a non-ASCII
+                // character into ASCII (`F_FOLD_ASCII`); the rest are checked individually.
+                let blob = idx.c.names.as_slice();
+                let lens = idx.c.name_len.as_slice();
+                let bases = idx.c.name_base.as_slice();
+                let main = (idx.s.main_slots as usize).min(lens.len()).min(bases.len() * NAME_GROUP);
                 let main_end = (idx.s.main_end as usize).min(blob.len());
                 let finders: Vec<memmem::Finder> = needles.iter().map(memmem::Finder::new).collect();
+                let cifs: Vec<CiFinder> = if cs { Vec::new() } else { needles.iter().map(|x| CiFinder::new(x)).collect() };
+                let find = |i: usize, hay: &[u8]| if cs { finders[i].find(hay) } else { cifs[i].find(hay) };
+                let nonascii = !cs && needles.iter().any(|x| !x.is_ascii());
+                let unseen = |fl: u32| {
+                    fl & F_RELOCATED != 0
+                        || (!cs && fl & F_SPECIAL != 0 && (nonascii || fl & F_FOLD_ASCII != 0))
+                };
                 let lead: Vec<usize> = needles.iter().map(|x| usize::from(x.first() == Some(&0))).collect();
+                // One name checked as its own `\0name\0` record without building it: a needle
+                // has `\0` only at its ends (`needles_for`), so it is a substring, prefix,
+                // suffix or exact test. `src` is the original name when `cs`, otherwise its fold
+                // source.
+                let shapes: Vec<(bool, bool, &[u8])> = needles
+                    .iter()
+                    .map(|x| {
+                        let pre = x.first() == Some(&0);
+                        let inner = x.strip_prefix(&[0]).unwrap_or(x);
+                        let post = inner.last() == Some(&0);
+                        (pre, post, inner.strip_suffix(&[0]).unwrap_or(inner))
+                    })
+                    .collect();
+                let rec_hit = |src: &[u8]| {
+                    shapes.iter().enumerate().any(|(i, &(pre, post, inner))| match (pre, post, cs) {
+                        (false, false, _) => find(i, src).is_some(),
+                        (true, false, true) => src.starts_with(inner),
+                        (false, true, true) => src.ends_with(inner),
+                        (true, true, true) => src == inner,
+                        (true, false, false) => ci::starts_with(src, inner),
+                        (false, true, false) => ci::ends_with(src, inner),
+                        (true, true, false) => ci::eq(src, inner),
+                    })
+                };
+                // Offset of the first name byte of main slot `s` (a multiple of `NAME_GROUP`).
+                let base_of = |s: usize| bases[s / NAME_GROUP] as usize;
                 let nchunks = main.div_ceil(SLOTS as usize);
                 let mut chunks: Vec<Chunk> = (0..nchunks)
                     .into_par_iter()
@@ -955,25 +1067,40 @@ impl<'a> Ctx<'a> {
                         }
                         let a = k * SLOTS as usize;
                         let b = ((k + 1) * SLOTS as usize).min(main);
-                        let start = (offs[a] as usize).saturating_sub(1);
-                        let end = if b < main { offs[b] as usize } else { main_end };
+                        let start = base_of(a).saturating_sub(1);
+                        let end = if b < main { base_of(b) } else { main_end };
                         let Some(hay) = blob.get(start..end.max(start)) else { return out };
+                        let (ga, gb) = (a / NAME_GROUP, b.div_ceil(NAME_GROUP));
                         let mut hits: Vec<u32> = Vec::new();
-                        for (f, &l) in finders.iter().zip(&lead) {
+                        for (fi, &l) in lead.iter().enumerate() {
                             // After a hit, resume at the next record's leading ` `: matches
                             // may share separators (` a a `), and one hit per entry is enough.
                             let mut pos = 0usize;
-                            while let Some(p) = f.find(&hay[pos..]) {
+                            while let Some(p) = find(fi, &hay[pos..]) {
                                 let at = pos + p;
-                                let q = (start + at + l) as u32;
-                                let i = offs[a..b].partition_point(|&o| o <= q);
-                                let next = if i == 0 {
+                                let q = start + at + l;
+                                // The group holding `q`, then the slot within it.
+                                let g = bases[ga..gb].partition_point(|&o| o as usize <= q);
+                                let next = if g == 0 {
                                     at + 1
                                 } else {
-                                    hits.push((a + i - 1) as u32);
-                                    match offs.get(a + i) {
-                                        Some(&o) if a + i < b => (o as usize - 1).saturating_sub(start),
-                                        _ => hay.len(),
+                                    let g = ga + g - 1;
+                                    let mut s = g * NAME_GROUP;
+                                    let mut off = bases[g] as usize;
+                                    let last = ((g + 1) * NAME_GROUP).min(b);
+                                    loop {
+                                        let len = idx.long_len(s, lens[s]);
+                                        if q <= off + len || s + 1 >= last {
+                                            break;
+                                        }
+                                        off += len + 1;
+                                        s += 1;
+                                    }
+                                    hits.push(s as u32);
+                                    if s + 1 < b {
+                                        (off + idx.long_len(s, lens[s])).saturating_sub(start)
+                                    } else {
+                                        hay.len()
                                     }
                                 };
                                 pos = next.max(at + 1);
@@ -982,14 +1109,14 @@ impl<'a> Ctx<'a> {
                                 }
                             }
                         }
-                        if finders.len() > 1 {
+                        if lead.len() > 1 {
                             hits.sort_unstable();
                             hits.dedup();
                         }
                         let mut sc = Scratch::default();
                         for s in hits {
                             let fl = idx.fl(s);
-                            if fl & F_RELOCATED != 0 || (!cs && fl & F_SPECIAL != 0) {
+                            if unseen(fl) {
                                 continue; // checked individually below
                             }
                             self.consider(s, &mut sc, &mut out);
@@ -1002,7 +1129,8 @@ impl<'a> Ctx<'a> {
                 let mut extra: Vec<u32> = (main as u32..n).collect();
                 extra.extend(idx.s.renamed.keys().copied().filter(|&s| (s as usize) < main));
                 if !cs {
-                    extra.extend(idx.s.special.keys().copied().filter(|&s| (s as usize) < main));
+                    let sp = idx.s.special.keys().copied();
+                    extra.extend(sp.filter(|&s| (s as usize) < main && unseen(idx.fl(s))));
                 }
                 extra.sort_unstable();
                 extra.dedup();
@@ -1016,26 +1144,17 @@ impl<'a> Ctx<'a> {
                             return out;
                         }
                         let mut sc = Scratch::default();
-                        let mut rec: Vec<u8> = Vec::new();
                         for &s in part {
                             let fl = idx.fl(s);
-                            if (s as usize) < main {
-                                // A main slot needs its own check only if the blob scan could
-                                // not see its current name: renamed (name in the tail) or, for
-                                // the folded blob, a length-changing fold (filler record).
-                                let unseen = fl & F_RELOCATED != 0 || (!cs && fl & F_SPECIAL != 0);
-                                if !unseen {
-                                    continue;
-                                }
+                            // A main slot needs its own check only if the blob scan could not
+                            // answer for its current name (see `unseen`).
+                            if (s as usize) < main && !unseen(fl) {
+                                continue;
                             }
                             if fl & F_DELETED != 0 {
                                 continue;
                             }
-                            rec.clear();
-                            rec.push(0);
-                            rec.extend_from_slice(if cs { idx.name_bytes(s) } else { idx.folded_bytes(s) });
-                            rec.push(0);
-                            if !finders.iter().any(|f| f.find(&rec).is_some()) {
+                            if !rec_hit(if cs { idx.name_bytes(s) } else { idx.fold_src(s) }) {
                                 continue;
                             }
                             self.consider(s, &mut sc, &mut out);
@@ -1045,6 +1164,45 @@ impl<'a> Ctx<'a> {
                     })
                     .collect();
                 chunks.extend(rest);
+                if !cs {
+                    // Special names of the main region the blob scan cannot answer for, checked
+                    // against their stored fold (already lowercase) straight from the store.
+                    // Slots renamed since the last reorganize are covered above.
+                    let slots = idx.c.sp_slot.as_slice();
+                    let offs = idx.c.sp_off.as_slice();
+                    let folds = idx.c.sp_fold.as_slice();
+                    let sp: Vec<Chunk> = slots
+                        .par_chunks(SLOTS as usize)
+                        .enumerate()
+                        .map(|(k, part)| {
+                            let mut out = Chunk::default();
+                            if cancel.is_cancelled() {
+                                return out;
+                            }
+                            let mut sc = Scratch::default();
+                            for (j, &s) in part.iter().enumerate() {
+                                let fl = idx.fl(s);
+                                if (s as usize) >= main
+                                    || fl & (F_DELETED | F_RELOCATED) != 0
+                                    || !unseen(fl)
+                                    || (!idx.s.special.is_empty() && idx.s.special.contains_key(&s))
+                                {
+                                    continue;
+                                }
+                                let i = k * SLOTS as usize + j;
+                                let (Some(&a), Some(&b)) = (offs.get(i), offs.get(i + 1)) else { continue };
+                                let Some(fold) = folds.get(a as usize..b as usize) else { continue };
+                                if !rec_hit(fold) {
+                                    continue;
+                                }
+                                self.consider(s, &mut sc, &mut out);
+                                keep(&mut out);
+                            }
+                            out
+                        })
+                        .collect();
+                    chunks.extend(sp);
+                }
                 finish(chunks)
             }
         }
@@ -1079,7 +1237,7 @@ fn compare(a: &Cand, b: &Cand, plan: &Plan, idx: &[&Index]) -> Ordering {
     let primary = if plan.reverse { primary.reverse() } else { primary };
     let (ia, ib) = (idx[a.vi as usize], idx[b.vi as usize]);
     let name = || {
-        let n = ia.folded_bytes(a.slot).cmp(ib.folded_bytes(b.slot));
+        let n = ci::cmp(ia.fold_src(a.slot), ib.fold_src(b.slot));
         let n = n.then_with(|| ia.name_bytes(a.slot).cmp(ib.name_bytes(b.slot)));
         if plan.sort == SortKey::Name && plan.reverse { n.reverse() } else { n }
     };

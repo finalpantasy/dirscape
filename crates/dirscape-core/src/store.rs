@@ -1,6 +1,6 @@
 //! Index persistence: one memory-mapped file per volume, with an exclusive single-writer lock.
 //!
-//! # File format (version 2, little-endian)
+//! # File format (version 3, little-endian)
 //!
 //! ```text
 //! 0     4  b"DSIX"
@@ -31,7 +31,6 @@
 use crate::col::Col;
 use crate::entry::{IndexMeta, VolumeInfo};
 use crate::error::{Error, Result};
-use crate::ids::EntryId;
 use crate::index::{Cols, Index, Side};
 use bytemuck::Pod;
 use memmap2::{MmapMut, MmapOptions};
@@ -45,7 +44,10 @@ use std::path::{Path, PathBuf};
 pub const MAGIC: &[u8; 4] = b"DSIX";
 /// Bump on any layout change. Other versions are rejected with `UnsupportedVersion` (the caller
 /// rescans); there is no migration.
-pub const FORMAT_VERSION: u32 = 2;
+/// Version 3: one name blob (no folded copy) with a special-fold store, u8 name lengths plus a
+/// name offset per 32 slots, u32 second times, u16 allocated-size codes, 32-bit file id low
+/// words, link counts inside the flags, no stored child list lengths.
+pub const FORMAT_VERSION: u32 = 3;
 const HEADER_LEN: usize = 4096;
 const PAGE: usize = 4096;
 const ENDIAN_MARK: u32 = 0x0102_0304;
@@ -59,49 +61,52 @@ const HASH_CHUNK: usize = 1 << 20;
 // Section ids.
 const S_PARENT: u32 = 1;
 const S_FLAGS: u32 = 2;
-const S_NAME_OFF: u32 = 3;
 const S_LOGICAL: u32 = 4;
 const S_ALLOC: u32 = 5;
 const S_MODIFIED: u32 = 6;
 const S_CREATED: u32 = 7;
 const S_FID_LO: u32 = 8;
 const S_FID_HI: u32 = 9;
-const S_NLINK: u32 = 10;
 const S_CHILD_LIST: u32 = 11;
 const S_ID_SORTED: u32 = 12;
 const S_NAMES: u32 = 13;
-const S_FOLDED: u32 = 14;
 const S_DIR_BITS: u32 = 15;
 const S_DIR_CUM: u32 = 16;
 const S_D_CHILD_START: u32 = 17;
-const S_D_CHILD_LEN: u32 = 18;
 const S_D_COUNT: u32 = 19;
 const S_D_LOGICAL: u32 = 20;
 const S_D_ALLOC: u32 = 21;
 const S_D_FILES: u32 = 22;
 const S_D_DIRS: u32 = 23;
+const S_NAME_LEN: u32 = 24;
+const S_NAME_BASE: u32 = 25;
+const S_SP_SLOT: u32 = 26;
+const S_SP_OFF: u32 = 27;
+const S_SP_FOLD: u32 = 28;
 const S_META: u32 = 30;
 
-/// (id, element size) of every section a version-2 file must contain.
-const SECTIONS: [(u32, u32); 24] = [
+/// (id, element size) of every section a version-3 file must contain. The metadata section is
+/// last (`META`).
+const SECTIONS: [(u32, u32); 25] = [
     (S_PARENT, 4),
     (S_FLAGS, 4),
-    (S_NAME_OFF, 4),
+    (S_NAME_LEN, 1),
+    (S_NAME_BASE, 4),
     (S_LOGICAL, 4),
-    (S_ALLOC, 4),
-    (S_MODIFIED, 8),
-    (S_CREATED, 8),
-    (S_FID_LO, 8),
+    (S_ALLOC, 2),
+    (S_MODIFIED, 4),
+    (S_CREATED, 4),
+    (S_FID_LO, 4),
     (S_FID_HI, 2),
-    (S_NLINK, 1),
     (S_CHILD_LIST, 4),
     (S_ID_SORTED, 4),
     (S_NAMES, 1),
-    (S_FOLDED, 1),
+    (S_SP_SLOT, 4),
+    (S_SP_OFF, 4),
+    (S_SP_FOLD, 1),
     (S_DIR_BITS, 8),
     (S_DIR_CUM, 4),
     (S_D_CHILD_START, 4),
-    (S_D_CHILD_LEN, 4),
     (S_D_COUNT, 4),
     (S_D_LOGICAL, 8),
     (S_D_ALLOC, 8),
@@ -109,6 +114,7 @@ const SECTIONS: [(u32, u32); 24] = [
     (S_D_DIRS, 4),
     (S_META, 1),
 ];
+const META: usize = SECTIONS.len() - 1;
 
 #[derive(Serialize, Deserialize)]
 struct MetaSection {
@@ -118,9 +124,11 @@ struct MetaSection {
     big_logical: Vec<(u32, u64)>,
     big_alloc: Vec<(u32, u64)>,
     big_nlink: Vec<(u32, u32)>,
-    big_hi: Vec<(u32, u64)>,
-    hi_table: Vec<u64>,
-    special: Vec<(u32, String)>,
+    big_hi: Vec<(u32, (u64, u32))>,
+    big_modified: Vec<(u32, i64)>,
+    big_created: Vec<(u32, i64)>,
+    hi_table: Vec<(u64, u32)>,
+    long_names: Vec<(u32, u32)>,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -208,76 +216,78 @@ fn write_index<W: Write>(index: &Index, w: &mut W) -> Result<()> {
     let norm = if index.is_normalized() { None } else { Some(index.normalized_parts()?) };
     let c: &Cols = &index.c;
     let s: &Side = &index.s;
-    let live = |m: &HashMap<u32, u64>| -> Vec<(u32, u64)> {
-        let mut v: Vec<(u32, u64)> = index.live_side(m).into_iter().collect();
+    fn live<V: Copy + Ord>(index: &Index, m: &HashMap<u32, V>) -> Vec<(u32, V)> {
+        let mut v: Vec<(u32, V)> = index.live_side(m).into_iter().collect();
         v.sort_unstable();
         v
-    };
-    let mut big_nlink: Vec<(u32, u32)> = index.live_side(&s.big_nlink).into_iter().collect();
-    big_nlink.sort_unstable();
-    let special_src = norm.as_ref().map(|n| &n.special).unwrap_or(&s.special);
-    let mut special: Vec<(u32, String)> = special_src
-        .iter()
-        .filter(|(k, _)| index.is_live(EntryId(**k)))
-        .map(|(k, v)| (*k, v.to_string()))
-        .collect();
-    special.sort_unstable();
+    }
+    let long_src = norm.as_ref().map(|n| &n.long_names).unwrap_or(&s.long_names);
+    let mut long_names: Vec<(u32, u32)> = long_src.iter().map(|(k, v)| (*k, *v)).collect();
+    long_names.sort_unstable();
     let meta_bytes = postcard::to_allocvec(&MetaSection {
         info: index.info.clone(),
         meta: index.meta.clone(),
         live: index.live as u64,
-        big_logical: live(&s.big_logical),
-        big_alloc: live(&s.big_alloc),
-        big_nlink,
-        big_hi: live(&s.big_hi),
+        big_logical: live(index, &s.big_logical),
+        big_alloc: live(index, &s.big_alloc),
+        big_nlink: live(index, &s.big_nlink),
+        big_hi: live(index, &s.big_hi),
+        big_modified: live(index, &s.big_modified),
+        big_created: live(index, &s.big_created),
         hi_table: s.hi_table.clone(),
-        special,
+        long_names,
     })
     .map_err(|e| Error::other(format!("serialize index metadata: {e}")))?;
 
-    let (flags, name_off, names, folded, child_list, start, clen, count, ids) = match &norm {
-        Some(n) => (
-            bytes_of(&n.flags),
-            bytes_of(&n.name_off),
-            &n.names[..],
-            &n.folded[..],
-            bytes_of(&n.child_list),
-            bytes_of(&n.child_start),
-            bytes_of(&n.child_len),
-            bytes_of(&n.child_len),
-            bytes_of(&n.id_sorted),
-        ),
-        None => (
-            bytes_of(c.flags.as_slice()),
-            bytes_of(c.name_off.as_slice()),
-            c.names.as_slice(),
-            c.folded.as_slice(),
-            bytes_of(c.child_list.as_slice()),
-            bytes_of(c.d_child_start.as_slice()),
-            bytes_of(c.d_child_len.as_slice()),
-            bytes_of(c.d_count.as_slice()),
-            bytes_of(c.id_sorted.as_slice()),
-        ),
-    };
-    let data: [(u32, &[u8]); 24] = [
+    let (flags, names, name_len, name_base, sp_slot, sp_off, sp_fold, child_list, start, count, ids) =
+        match &norm {
+            Some(n) => (
+                bytes_of(&n.flags),
+                &n.names[..],
+                &n.name_len[..],
+                bytes_of(&n.name_base),
+                bytes_of(&n.sp.slot),
+                bytes_of(&n.sp.off),
+                &n.sp.fold[..],
+                bytes_of(&n.child_list),
+                bytes_of(&n.child_start),
+                bytes_of(&n.child_count),
+                bytes_of(&n.id_sorted),
+            ),
+            None => (
+                bytes_of(c.flags.as_slice()),
+                c.names.as_slice(),
+                c.name_len.as_slice(),
+                bytes_of(c.name_base.as_slice()),
+                bytes_of(c.sp_slot.as_slice()),
+                bytes_of(c.sp_off.as_slice()),
+                c.sp_fold.as_slice(),
+                bytes_of(c.child_list.as_slice()),
+                bytes_of(c.d_child_start.as_slice()),
+                bytes_of(c.d_count.as_slice()),
+                bytes_of(c.id_sorted.as_slice()),
+            ),
+        };
+    let data: [(u32, &[u8]); SECTIONS.len()] = [
         (S_PARENT, bytes_of(c.parent.as_slice())),
         (S_FLAGS, flags),
-        (S_NAME_OFF, name_off),
+        (S_NAME_LEN, name_len),
+        (S_NAME_BASE, name_base),
         (S_LOGICAL, bytes_of(c.logical.as_slice())),
         (S_ALLOC, bytes_of(c.alloc.as_slice())),
         (S_MODIFIED, bytes_of(c.modified.as_slice())),
         (S_CREATED, bytes_of(c.created.as_slice())),
         (S_FID_LO, bytes_of(c.fid_lo.as_slice())),
         (S_FID_HI, bytes_of(c.fid_hi.as_slice())),
-        (S_NLINK, c.nlink.as_slice()),
         (S_CHILD_LIST, child_list),
         (S_ID_SORTED, ids),
         (S_NAMES, names),
-        (S_FOLDED, folded),
+        (S_SP_SLOT, sp_slot),
+        (S_SP_OFF, sp_off),
+        (S_SP_FOLD, sp_fold),
         (S_DIR_BITS, bytes_of(c.dir_bits.as_slice())),
         (S_DIR_CUM, bytes_of(c.dir_cum.as_slice())),
         (S_D_CHILD_START, start),
-        (S_D_CHILD_LEN, clen),
         (S_D_COUNT, count),
         (S_D_LOGICAL, bytes_of(c.d_logical.as_slice())),
         (S_D_ALLOC, bytes_of(c.d_alloc.as_slice())),
@@ -464,37 +474,39 @@ trait ColSource {
 }
 
 fn load_cols<S: ColSource>(src: &S) -> Result<Cols> {
+    // Positions follow `SECTIONS`.
     Ok(Cols {
         parent: src.col(0)?,
         flags: src.col(1)?,
-        name_off: src.col(2)?,
-        logical: src.col(3)?,
-        alloc: src.col(4)?,
-        modified: src.col(5)?,
-        created: src.col(6)?,
-        fid_lo: src.col(7)?,
-        fid_hi: src.col(8)?,
-        nlink: src.col(9)?,
+        name_len: src.col(2)?,
+        name_base: src.col(3)?,
+        logical: src.col(4)?,
+        alloc: src.col(5)?,
+        modified: src.col(6)?,
+        created: src.col(7)?,
+        fid_lo: src.col(8)?,
+        fid_hi: src.col(9)?,
         child_list: src.col(10)?,
         id_sorted: src.col(11)?,
         names: src.col(12)?,
-        folded: src.col(13)?,
-        dir_bits: src.col(14)?,
-        dir_cum: src.col(15)?,
-        d_child_start: src.col(16)?,
-        d_child_len: src.col(17)?,
-        d_count: src.col(18)?,
-        d_logical: src.col(19)?,
-        d_alloc: src.col(20)?,
-        d_files: src.col(21)?,
-        d_dirs: src.col(22)?,
+        sp_slot: src.col(13)?,
+        sp_off: src.col(14)?,
+        sp_fold: src.col(15)?,
+        dir_bits: src.col(16)?,
+        dir_cum: src.col(17)?,
+        d_child_start: src.col(18)?,
+        d_count: src.col(19)?,
+        d_logical: src.col(20)?,
+        d_alloc: src.col(21)?,
+        d_files: src.col(22)?,
+        d_dirs: src.col(23)?,
     })
 }
 
 /// Assemble and validate an index from loaded columns and the metadata section.
 fn finish(c: Cols, m: MetaSection) -> Result<Index> {
     let mut side = Side::new();
-    side.hi_table = if m.hi_table.is_empty() { vec![0] } else { m.hi_table };
+    side.hi_table = if m.hi_table.is_empty() { vec![(0, 0)] } else { m.hi_table };
     if side.hi_table.len() > usize::from(u16::MAX) {
         return Err(corrupt("file id table too large"));
     }
@@ -506,7 +518,9 @@ fn finish(c: Cols, m: MetaSection) -> Result<Index> {
     side.big_alloc = m.big_alloc.into_iter().collect();
     side.big_nlink = m.big_nlink.into_iter().collect();
     side.big_hi = m.big_hi.into_iter().collect();
-    side.special = m.special.into_iter().map(|(k, v)| (k, v.into_boxed_str())).collect();
+    side.big_modified = m.big_modified.into_iter().collect();
+    side.big_created = m.big_created.into_iter().collect();
+    side.long_names = m.long_names.into_iter().collect();
     side.main_slots = u32::try_from(c.parent.len()).map_err(|_| corrupt("slot count"))?;
     side.main_end = u32::try_from(c.names.len()).map_err(|_| corrupt("name blob size"))?;
     let live = usize::try_from(m.live).map_err(|_| corrupt("live count"))?;
@@ -543,7 +557,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Index> {
     let table = parse_header(bytes, bytes.len() as u64)?;
     let src = HeapSource { bytes, table: &table };
     verify_hashes(&table, |e| src.span(e))?;
-    let me = &table[23];
+    let me = &table[META];
     let meta = parse_meta(&src.span(me)[..me.len as usize])?;
     finish(load_cols(&src)?, meta)
 }
@@ -594,28 +608,29 @@ fn read_index(path: &Path, map_threshold: u64) -> Result<Option<Index>> {
     let table = parse_header(&head, file_len)?;
     let src = MapSource { file: &file, table: &table };
     let cols = load_cols(&src)?;
-    let me = &table[23];
+    let me = &table[META];
     let meta_map = src.map(me)?;
     // Verify every section against its hash (the mapped columns include their slack).
-    let maps: Vec<&[u8]> = vec![
+    let maps: [&[u8]; SECTIONS.len()] = [
         col_bytes(&cols.parent),
         col_bytes(&cols.flags),
-        col_bytes(&cols.name_off),
+        col_bytes(&cols.name_len),
+        col_bytes(&cols.name_base),
         col_bytes(&cols.logical),
         col_bytes(&cols.alloc),
         col_bytes(&cols.modified),
         col_bytes(&cols.created),
         col_bytes(&cols.fid_lo),
         col_bytes(&cols.fid_hi),
-        col_bytes(&cols.nlink),
         col_bytes(&cols.child_list),
         col_bytes(&cols.id_sorted),
         col_bytes(&cols.names),
-        col_bytes(&cols.folded),
+        col_bytes(&cols.sp_slot),
+        col_bytes(&cols.sp_off),
+        col_bytes(&cols.sp_fold),
         col_bytes(&cols.dir_bits),
         col_bytes(&cols.dir_cum),
         col_bytes(&cols.d_child_start),
-        col_bytes(&cols.d_child_len),
         col_bytes(&cols.d_count),
         col_bytes(&cols.d_logical),
         col_bytes(&cols.d_alloc),
@@ -627,7 +642,6 @@ fn read_index(path: &Path, map_threshold: u64) -> Result<Option<Index>> {
         let i = SECTIONS.iter().position(|s| s.0 == e.id).unwrap_or(0);
         maps[i]
     })?;
-    drop(maps);
     let meta = parse_meta(&meta_map[..me.len as usize])?;
     finish(cols, meta).map(Some)
 }
@@ -771,6 +785,9 @@ mod tests {
         let mut bytes = encode(&idx).unwrap();
         bytes[4] = 99;
         assert!(matches!(decode(&bytes), Err(Error::UnsupportedVersion { found: 99, .. })));
+        // A file from the previous layout (version 2) is rejected, not misread.
+        bytes[4] = 2;
+        assert!(matches!(decode(&bytes), Err(Error::UnsupportedVersion { found: 2, supported: 3 })));
         assert!(matches!(decode(b"nope"), Err(Error::Corrupt(_))));
         let bytes = encode(&idx).unwrap();
         assert!(matches!(decode(&bytes[..bytes.len() - 3]), Err(Error::Corrupt(_))));
