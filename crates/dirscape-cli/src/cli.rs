@@ -71,6 +71,9 @@ pub enum Command {
     Watch(WatchArgs),
     /// Move a folder to another drive, optionally leaving a link behind
     Relocate(RelocateArgs),
+    /// Sort a folder (by type, extension, year or month) or apply a list of moves from you or
+    /// an AI agent; previews first, logged, undo with `ds undo`
+    Organize(OrganizeArgs),
     /// Estimate or apply transparent compression
     Compress(CompressArgs),
     /// List logged actions, or undo one
@@ -238,6 +241,26 @@ pub struct WatchArgs {
     /// Stop after this many events
     #[arg(long)]
     pub count: Option<usize>,
+}
+
+#[derive(Args, Debug)]
+pub struct OrganizeArgs {
+    /// Folder whose files to sort (with --by)
+    pub dir: Option<PathBuf>,
+    /// Sorting rule: type (Images, Documents, ...), ext, year or month
+    #[arg(long, value_name = "RULE")]
+    pub by: Option<String>,
+    /// Put the sorted subfolders here instead of inside the folder itself
+    #[arg(long, value_name = "DIR")]
+    pub into: Option<PathBuf>,
+    /// JSON list of moves, [{"from": "...", "to": "..."}] or {"moves": [...]}; "-" reads stdin
+    #[arg(long, value_name = "FILE", conflicts_with = "by")]
+    pub plan: Option<PathBuf>,
+    /// Do the moves (default: preview only)
+    #[arg(long)]
+    pub apply: bool,
+    #[arg(short, long)]
+    pub yes: bool,
 }
 
 #[derive(Args, Debug)]
@@ -608,6 +631,10 @@ pub struct AgentInstallArgs {
     /// Codex: skill in ~/.agents/skills/dirscape and `[mcp_servers.dirscape]` in config.toml
     #[arg(long)]
     pub codex: bool,
+    /// Google Antigravity: skill in ~/.gemini/config/skills/dirscape and `mcpServers.dirscape`
+    /// in ~/.gemini/config/mcp_config.json
+    #[arg(long)]
+    pub antigravity: bool,
     /// Do not ask
     #[arg(short, long)]
     pub yes: bool,

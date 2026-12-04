@@ -47,6 +47,13 @@ pub enum ActionKind {
     },
     /// Transparent compression applied. Undo = decompress.
     Compress { dir: String, method: CompressionMethod },
+    /// A batch of moves/renames on one volume. Undo = move each back (newest first) and remove
+    /// the folders the batch created if they are empty again.
+    Organize {
+        moves: Vec<crate::organize::MoveDone>,
+        #[serde(default)]
+        created_dirs: Vec<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -303,6 +310,34 @@ impl ActionLog {
                 };
                 self.write_marker(id, true, &HashSet::new())?;
                 Ok(out)
+            }
+            ActionKind::Organize { moves, created_dirs } => {
+                let mut done = prior;
+                let mut out = UndoOutcome { id: id.to_string(), restored: 0, skipped: Vec::new() };
+                let mut cancelled = false;
+                // Newest first, so a later move that reused an earlier name unwinds cleanly.
+                for (i, m) in moves.iter().enumerate().rev() {
+                    if done.contains(&i) {
+                        continue;
+                    }
+                    if cancel.is_cancelled() {
+                        cancelled = true;
+                        break;
+                    }
+                    match crate::organize::undo_one(m) {
+                        Ok(()) => {
+                            done.insert(i);
+                            out.restored += 1;
+                        }
+                        Err(why) => out.skipped.push(skipped(Path::new(&m.to), why)),
+                    }
+                }
+                let complete = !cancelled && done.len() == moves.len();
+                if complete {
+                    crate::organize::remove_empty_dirs(created_dirs);
+                }
+                self.write_marker(id, complete, &done)?;
+                if cancelled { Err(ToolsError::Cancelled) } else { Ok(out) }
             }
             ActionKind::Relocate { from, to, link, source_receipt, .. } => {
                 let out = self.undo_relocate(id, from, to, *link, source_receipt.as_ref(), cancel)?;

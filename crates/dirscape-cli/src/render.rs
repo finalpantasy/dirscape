@@ -333,6 +333,11 @@ fn kind_word(k: DiffKind) -> &'static str {
     }
 }
 
+/// Printed under a diff that came from modification times instead of snapshots.
+const ESTIMATE_NOTE: &str =
+    "estimated from file times (no snapshot that old yet): files created or modified since then; deleted files are not counted
+";
+
 pub fn diff_agent(r: &DiffResponse, by: SizeBasis, f: &Fmt) -> String {
     let rows: Vec<Vec<Cell>> = r
         .entries
@@ -359,6 +364,9 @@ pub fn diff_agent(r: &DiffResponse, by: SizeBasis, f: &Fmt) -> String {
     let body = rows_only(t.clone(), defaults, f);
     let mut text = body;
     text.push_str(&format!("net {} since {}\n", af::human_delta(net), af::format_iso(secs(r.from.at))));
+    if r.estimated {
+        text.push_str(ESTIMATE_NOTE);
+    }
     // The footer is the last line, as everywhere else.
     let all = table_text(t, defaults, f);
     if let Some(last) = all.lines().last() {
@@ -400,6 +408,9 @@ pub fn diff_human(r: &DiffResponse, by: SizeBasis, f: &Fmt) -> String {
         &rows,
     ));
     out.push_str(&format!("\nnet change: {}\n", fmt::signed_size(net as i128, false)));
+    if r.estimated {
+        out.push_str(ESTIMATE_NOTE);
+    }
     if r.truncated {
         out.push_str("more changed folders exist than shown; raise -n to see them\n");
     }
@@ -684,6 +695,10 @@ pub fn action_summary(r: &ActionRecord) -> String {
         ActionKind::PermanentDelete { paths } => format!("permanent delete {} item(s)", paths.len()),
         ActionKind::Relocate { from, to, .. } => format!("relocate {from} -> {to}"),
         ActionKind::Compress { dir, .. } => format!("compress {dir}"),
+        ActionKind::Organize { moves, .. } => match moves.as_slice() {
+            [one] => format!("move {} -> {}", one.from, one.to),
+            many => format!("organize: moved {} item(s)", many.len()),
+        },
     }
 }
 

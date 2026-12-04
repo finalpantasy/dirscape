@@ -282,6 +282,10 @@ pub struct DiffResponse {
     /// More changed directories existed than `limit`.
     #[serde(default)]
     pub truncated: bool,
+    /// No snapshot reached back to `since`, so this is an estimate from modification times in
+    /// the live index: bytes written since then, per directory. Deletions are not seen.
+    #[serde(default)]
+    pub estimated: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

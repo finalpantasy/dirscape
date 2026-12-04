@@ -1,0 +1,40 @@
+{
+    "version": "0.1.0",
+    "description": "Disk space analyzer and instant file search with a CLI (ds), GPU UI and MCP server for AI agents.",
+    "homepage": "https://github.com/finalpantasy/dirscape",
+    "license": {
+        "identifier": "Apache-2.0 with Commons Clause",
+        "url": "https://github.com/finalpantasy/dirscape/blob/main/LICENSE"
+    },
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/finalpantasy/dirscape/releases/download/v0.1.0/dirscape-v0.1.0-x86_64-pc-windows-msvc.zip",
+            "hash": "1e6cc8578421b9059c7857131a74697355ff98ee39b42b6d6473f8e737a38e20",
+            "extract_dir": "dirscape-v0.1.0-x86_64-pc-windows-msvc"
+        }
+    },
+    "bin": [
+        "ds.exe",
+        "dirscape.exe",
+        "dirscape-ui.exe",
+        "dirscape-svc.exe"
+    ],
+    "shortcuts": [
+        [
+            "dirscape-ui.exe",
+            "Dirscape"
+        ]
+    ],
+    "checkver": "github",
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/finalpantasy/dirscape/releases/download/v$version/dirscape-v$version-x86_64-pc-windows-msvc.zip",
+                "extract_dir": "dirscape-v$version-x86_64-pc-windows-msvc"
+            }
+        },
+        "hash": {
+            "url": "$baseurl/SHA256SUMS"
+        }
+    }
+}

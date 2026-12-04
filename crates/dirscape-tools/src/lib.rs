@@ -5,6 +5,7 @@
 //! * [`delete`]    trash delete (default) and confirmed permanent delete
 //! * [`relocate`]  move a folder to another drive, optional link, verify by hash
 //! * [`compress`]  compression advisor/apply with logging
+//! * [`organize`]  batch move/rename with preview and one-step undo (rules or an AI plan)
 //! * [`actionlog`] the action log and undo
 //!
 //! SAFETY RULES (design anti-goals; tests must prove them):
@@ -27,6 +28,7 @@ pub mod compress;
 pub mod delete;
 pub mod dupes;
 pub mod ops;
+pub mod organize;
 pub mod relocate;
 
 mod os;

@@ -8,6 +8,7 @@ use crate::schema::*;
 use crate::{out, render};
 use dirscape_proto::*;
 use std::ops::ControlFlow;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 pub fn watch(g: &Global, a: WatchArgs) -> CliResult<()> {
@@ -88,9 +89,21 @@ pub fn status(g: &Global) -> CliResult<()> {
 
 pub fn rescan(g: &Global, a: RescanArgs) -> CliResult<()> {
     let path = a.path.as_deref().map(abs);
-    let scope = Scope::new(path.iter().cloned().collect()).rescan();
-    let mut s = Session::open(g, scope)?;
-    if !s.is_service() {
+    // With a folder, load the saved index as usual and rescan only that folder; without one,
+    // an in-process engine is simply started with a forced full rescan.
+    // Without the service, a folder inside one already indexed in-process refreshes that index
+    // (the scope names the indexed ancestor; the request still names the folder).
+    let base = match (&path, g.roots.is_empty()) {
+        (Some(p), true) => dirscape_sys::dirs::DataDirs::discover()
+            .ok()
+            .and_then(|d| dirscape_svc::engine::saved_fallback_root(&d, p))
+            .unwrap_or_else(|| p.clone()),
+        (Some(p), false) => p.clone(),
+        (None, _) => PathBuf::new(),
+    };
+    let scope = Scope::new(path.iter().map(|_| base.clone()).collect());
+    let mut s = Session::open(g, if path.is_some() { scope } else { scope.rescan() })?;
+    if !s.is_service() && path.is_none() {
         // The engine was started with a forced rescan and has finished it.
         if g.json {
             out::json(&RescanOutput { mode: "in-process".into(), job: None, finished: true });
@@ -102,7 +115,9 @@ pub fn rescan(g: &Global, a: RescanArgs) -> CliResult<()> {
     let req = RescanRequest { path: path.as_ref().map(|p| abs_str(p)), volume: None };
     let job = s.call(|c| c.rescan(req.clone()))?;
     let mut finished = false;
-    if a.wait {
+    // In process, the engine stops when this command exits, so always wait for the result.
+    let in_process = !s.is_service();
+    if a.wait || in_process {
         let deadline = Instant::now() + Duration::from_secs(3600);
         let mut last_msg = String::new();
         loop {
@@ -126,7 +141,11 @@ pub fn rescan(g: &Global, a: RescanArgs) -> CliResult<()> {
         }
     }
     if g.json {
-        out::json(&RescanOutput { mode: "service".into(), job: Some(job), finished });
+        out::json(&RescanOutput {
+            mode: if in_process { "in-process" } else { "service" }.into(),
+            job: Some(job),
+            finished,
+        });
     } else {
         out::emitln(&if finished { format!("rescan finished (job {job})") } else { format!("rescan started (job {job}); watch it with: ds status") });
     }

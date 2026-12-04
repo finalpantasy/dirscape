@@ -1,0 +1,68 @@
+name: packages
+
+# Installs the released binaries through each package manifest in this repository and runs
+# `ds --version`. Runs when a manifest changes, after a release is published, and by hand.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packaging/**"
+      - "HomebrewFormula/**"
+      - ".github/workflows/packages.yml"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  homebrew:
+    name: homebrew (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: Homebrew/actions/setup-homebrew@master
+      - name: tap this repository and install
+        run: |
+          brew tap finalpantasy/dirscape "$GITHUB_WORKSPACE"
+          brew install finalpantasy/dirscape/dirscape
+          brew test finalpantasy/dirscape/dirscape
+          ds --version
+
+  scoop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: install scoop and the manifest
+        shell: pwsh
+        run: |
+          Set-ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
+          Invoke-RestMethod get.scoop.sh -OutFile install-scoop.ps1
+          .\install-scoop.ps1 -RunAsAdmin
+          $env:PATH = "$env:USERPROFILE\scoop\shims;$env:PATH"
+          scoop install .\packaging\scoop\dirscape.json
+          ds --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+  winget:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: validate the manifest and check the installer hash
+        shell: pwsh
+        run: |
+          $dir = Get-ChildItem packaging/winget/manifests -Recurse -Filter *.installer.yaml | Select-Object -First 1
+          $text = Get-Content $dir.FullName -Raw
+          $url = [regex]::Match($text, 'InstallerUrl:\s*(\S+)').Groups[1].Value
+          $want = [regex]::Match($text, 'InstallerSha256:\s*(\S+)').Groups[1].Value
+          Invoke-WebRequest $url -OutFile pkg.zip
+          $got = (Get-FileHash pkg.zip -Algorithm SHA256).Hash
+          if ($got -ne $want) { throw "hash mismatch: manifest $want, download $got" }
+          Expand-Archive pkg.zip -DestinationPath pkg
+          $ds = Get-ChildItem pkg -Recurse -Filter ds.exe | Select-Object -First 1
+          & $ds.FullName --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }

@@ -4,7 +4,7 @@ mod agent;
 mod disk;
 mod live;
 mod query;
-mod tools;
+pub(crate) mod tools;
 
 pub use tools::parse_keep;
 
@@ -26,6 +26,7 @@ pub fn run(cli: Cli) -> CliResult<()> {
         Command::Dupes(a) => tools::dupes(g, a),
         Command::Clean(a) => tools::clean(g, a),
         Command::Relocate(a) => tools::relocate(g, a),
+        Command::Organize(a) => tools::organize(g, a),
         Command::Compress(a) => tools::compress(g, a),
         Command::Undo(a) => tools::undo(g, a),
         Command::Watch(a) => live::watch(g, a),

@@ -11,12 +11,13 @@ Runs on Windows, macOS and Linux. Nothing here needs administrator or root right
 | `ds search <query...>` | Find files and folders. Query language below. |
 | `ds top [path]` | Largest files and folders under a path. |
 | `ds tree [path]` | Folder tree with sizes. |
-| `ds diff --since 7d [path]` | Folders that grew, shrank, appeared or vanished. Needs service history. |
+| `ds diff --since 7d [path]` | Folders that grew, shrank, appeared or vanished. Uses history snapshots; without them, an estimate from file times. |
 | `ds timeline [path]` | Size of a folder over time. Needs service history. |
 | `ds dupes [paths...]` | Duplicate files: size, then partial hash, then BLAKE3. Reads file contents in your own process. |
 | `ds clean [paths...]` | Reclaimable data (build output, caches). `--delete` moves the listed findings to the trash. |
 | `ds watch [path]` | Live feed of file writes. |
 | `ds relocate <from> <to>` | Move a folder to another drive, leave a link behind, verify with BLAKE3. |
+| `ds organize [dir]` | Sort a folder into subfolders (`--by type\|ext\|year\|month`) or apply a list of moves (`--plan`). Previews unless `--apply`; one undo restores everything. |
 | `ds compress [path]` | Estimate, or with `--apply` perform, transparent compression. |
 | `ds undo [id]` | List logged actions, or undo one. |
 | `ds status` | Service and index status. |
@@ -185,7 +186,7 @@ Anything not listed as CLI-owned is a protocol type from `dirscape-proto`. Field
 }
 ```
 
-`kind` is `added`, `removed`, `grew` or `shrank`. Entries are folders (snapshots store folder totals). `ds diff` and `ds timeline` need the service's history. Without it they exit 6 with `unsupported`.
+`kind` is `added`, `removed`, `grew` or `shrank`. Entries are folders (snapshots store folder totals). With no snapshot old enough, `ds diff` up to now estimates from file times instead: folders holding files created or modified since then, marked `"estimated": true` in JSON; deletions are not seen. `ds timeline` needs history and otherwise exits 6 with `unsupported`.
 
 ### `ds timeline --json` (`TimelineResponse`)
 
@@ -321,6 +322,7 @@ With `--json` the failure is one line on stderr:
 - `ds clean --delete` moves findings to the trash. It lists what it will move and asks first. By default it only takes `rebuildable` or safer findings. Raise that with `--max-safety review`. `report_only` findings are never deleted.
 - `ds relocate` copies, verifies with BLAKE3 (skip with `--no-verify`), switches, and leaves a junction or symlink (skip with `--no-link`). `--dry-run` prints the plan and stops.
 - `ds compress --apply` compresses the advised folders after asking.
+- `ds organize` moves files within one volume. See Organizing files below.
 - Without a terminal, anything that would ask is refused (exit 5) unless `--yes` is given.
 
 ## Disks
@@ -360,20 +362,40 @@ $ ds disk label E: Backup --confirm 1X2Y
 
 Windows asks for administrator rights once per plan (UAC). macOS asks for a password once per plan. Linux uses `pkexec` in a graphical session and `sudo -n` otherwise (run `sudo -v` first).
 
+### Organizing files
+
+`ds organize` has two inputs:
+
+- `ds organize <dir> --by type|ext|year|month [--into <dir>]` sorts the top-level files of a folder into subfolders. `type` uses Images, Videos, Audio, Documents, Archives, Installers and Code, and leaves other files where they are. `year` and `month` use the modified time. Hidden files and dotfiles are skipped.
+- `ds organize --plan moves.json` applies a list of moves, `[{"from": "...", "to": "..."}]` or `{"moves": [...]}`. `--plan -` reads standard input. Relative paths are taken from the current folder. This is the input an agent writes.
+
+Both print the plan and stop. `--apply` performs it after asking (`--yes` skips the question). Before moving anything, every move is checked, and a move is skipped with a reason when:
+
+- the source is missing;
+- the destination already exists (case-only renames are allowed);
+- it would move a folder into itself;
+- two moves share a destination, or one source sits inside another;
+- it would cross volumes (use `ds relocate` for that).
+
+Each move is a rename, so nothing is copied and nothing is deleted. Missing destination folders are created. The whole batch is one action in the log: `ds undo <id>` moves every item back, newest first, and removes the folders it created if they are empty.
+
+`ds organize --json` prints `{ "plan": <OrganizePlan>, "applied": false, "action_id": null, "moved": 0 }`. `plan` has `moves` (`from`, `to`, `is_dir`, `bytes`), `new_dirs`, `skipped` (`path`, `reason`) and `bytes`.
+
 ## Agent integration
 
 Output for programs and language models: `--agent` (alias `--compact`), `--fields`, `--offset` and the MCP server. `ds bench --agent` measures the saving.
 
 `ds agent hook` is a Claude Code `PreToolUse` hook. It reads the hook JSON on stdin and, when a Bash or PowerShell command is a slow whole-tree listing or search that `ds` answers faster, prints one tip as extra context. It warns only: it never blocks a command and always exits 0, even on bad input. `DIRSCAPE_AGENT_HOOK=0` turns it off.
 
-`ds agent install [--claude] [--codex] [--yes]` installs the Dirscape skill and the agent settings:
+`ds agent install [--claude] [--codex] [--antigravity] [--yes]` installs the Dirscape skill and the agent settings:
 
 | Flag | Writes |
 |---|---|
 | `--claude` | `~/.claude/skills/dirscape/SKILL.md` and the `PreToolUse` hook entry in `~/.claude/settings.json`; prints the `claude mcp add` command for the MCP entry (it never edits `~/.claude.json`). |
 | `--codex` | `~/.agents/skills/dirscape/SKILL.md` and `[mcp_servers.dirscape]` in `~/.codex/config.toml`. |
+| `--antigravity` | `~/.gemini/config/skills/dirscape/SKILL.md` and `mcpServers.dirscape` in `~/.gemini/config/mcp_config.json` (Google Antigravity). |
 
-With neither flag it does both. It shows every change first (a line diff for files that exist), asks unless `--yes`, and keeps a `.dirscape-bak` copy of any file it edits. It writes only under your home folder, and running it twice changes nothing the second time.
+With no flag it does all three. It shows every change first (a line diff for files that exist), asks unless `--yes`, and keeps a `.dirscape-bak` copy of any file it edits. It writes only under your home folder, and running it twice changes nothing the second time.
 
 ## MCP server
 
@@ -395,6 +417,7 @@ Read tools, always listed:
 | `dupes` | `paths`, `min_size`, `limit`, `keep`, `format` |
 | `cleanup_findings` | `paths`, `min_size`, `max_safety`, `limit`, `format` |
 | `live_feed_snapshot` | `path`, `seconds` (1 to 30, default 3), `limit`, `format`. Listens briefly and returns the busiest paths. |
+| `organize_suggest` | `dir` and `by` (`type`, `ext`, `year` or `month`), both required; `into`, `format`. Proposes moves and returns them as the `moves` list `move_files` takes. Moves nothing. |
 
 Disk tools, also always listed and read-only:
 
@@ -408,14 +431,14 @@ No MCP tool changes a disk, with or without `allow_writes`: partitioning, format
 
 `format` is `text` (default, the compact `--agent` shape) or `json`. Read tools carry the `readOnlyHint` annotation.
 
-Write tools, `trash_delete` and `relocate`, are not listed and refuse calls unless the config file has:
+Write tools, `trash_delete`, `relocate` and `move_files`, are not listed and refuse calls unless the config file has:
 
 ```toml
 [mcp]
 allow_writes = true
 ```
 
-With writes enabled they still preview first. A call without `confirm` returns what would happen and a single-use token valid for 10 minutes. Calling again with `confirm` set to that token performs it. `trash_delete` takes `paths`; `relocate` takes `from`, `to` and `leave_link`. Tokens live in the server's memory only.
+With writes enabled they still preview first. A call without `confirm` returns what would happen and a single-use token valid for 10 minutes. Calling again with `confirm` set to that token performs it. `trash_delete` takes `paths`; `relocate` takes `from`, `to` and `leave_link`; `move_files` takes `moves`, a list of `{from, to}`, and runs the same checks as `ds organize`. The token is bound to the exact request, so changing the list after the preview needs a new token. Tokens live in the server's memory only. Every write is logged, and `ds undo` reverses it.
 
 ## Environment
 

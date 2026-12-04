@@ -1,6 +1,6 @@
 ---
 name: dirscape
-description: Answers file and disk-space questions instantly from an index, instead of walking the disk with find, ls -R, du, tree, Get-ChildItem -Recurse or dir /s. Use when finding files or folders by name, extension, size or date; asking what is using space or what the largest folders are; what changed or grew recently; finding duplicate files or reclaimable build output (node_modules, target); or checking disk health, SMART and RAID status. Not for searching inside file contents (use rg).
+description: Answers file and disk-space questions instantly from an index, instead of walking the disk with find, ls -R, du, tree, Get-ChildItem -Recurse or dir /s. Use when finding files or folders by name, extension, size or date; asking what is using space or what the largest folders are; what changed or grew recently; finding duplicate files or reclaimable build output (node_modules, target); checking disk health, SMART and RAID status; or sorting a folder and moving many files at once with one undo. Not for searching inside file contents (use rg).
 license: MIT
 compatibility: Requires the Dirscape CLI (`ds`) on PATH. Works on Windows, macOS and Linux.
 metadata:
@@ -48,6 +48,7 @@ listing or size scan.
 | All `node_modules` with sizes | `ds search 'exact:node_modules type:dir' --fields path,size --sort size --agent` |
 | Disk inventory, free space | `ds disks --agent` |
 | Disk health, SMART, wear, RAID or pool status | `ds disk <id> --agent` |
+| Sort a folder into subfolders (preview) | `ds organize <dir> --by type --agent` |
 | What is being written right now | `ds watch --for 10 --agent` |
 
 ## Query syntax (`ds search`)
@@ -79,8 +80,25 @@ Examples: `ds search 'ext:log size:>100mb modified:>30d' --in /var --agent`,
 
 - Searching inside files (`TODO`, a function name): use `rg`. `ds` matches names, sizes, dates.
 - A single known path (`ls src`, `cat file`, `git ls-files`): use the normal tools.
-- Anything that changes files: `ds` listing commands are read-only. Deleting or moving files
-  is the user's decision; show the `ds clean` or `ds dupes` list and ask first.
+- Deleting files: listing commands are read-only. Deleting is the user's decision; show the
+  `ds clean` or `ds dupes` list and ask first.
+
+## Organizing and moving files
+
+Moving many files is one `ds organize` call instead of one `mv` per file, and one `ds undo`
+reverses the whole batch.
+
+1. Find what to move with `ds search ... --agent` (never a recursive listing).
+2. Build the plan. To sort a folder: `ds organize <dir> --by type|ext|year|month --agent`.
+   For any other layout, write a JSON list `[{"from": "...", "to": "..."}]` to a file and run
+   `ds organize --plan moves.json --agent`. Both preview only and print `from<TAB>to` lines,
+   `skip` lines with a reason, and a total.
+3. Show the user the preview and ask. Only after a clear yes, run the same command with
+   `--apply --yes`. It prints the action id; `ds undo <id> --agent` puts everything back.
+
+Moves stay on one volume (use `ds relocate` across drives). A move is skipped if the
+destination exists or the source is missing. Through MCP the same flow is `organize_suggest`,
+then `move_files` without `confirm` (preview and token), then with `confirm` after the user agrees.
 
 ## Disk tools are read-only for agents
 

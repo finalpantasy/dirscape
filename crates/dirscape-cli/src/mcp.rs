@@ -20,7 +20,7 @@ use dirscape_proto::*;
 use dirscape_svc::config::Config;
 use dirscape_sys::dirs::DataDirs;
 use dirscape_tools::confirm::{ActionHash, ActionHasher, Confirmations};
-use dirscape_tools::{ActionSource, delete, relocate as trelocate};
+use dirscape_tools::{ActionSource, delete, organize as torganize, relocate as trelocate};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
@@ -60,6 +60,20 @@ pub fn run(g: &Global) -> CliResult<()> {
 enum Pending {
     Trash,
     Relocate,
+    Organize,
+}
+
+/// Hash of a `move_files` batch as previewed: every checked move and every skip.
+fn organize_hash(plan: &torganize::OrganizePlan) -> ActionHash {
+    let mut h = ActionHasher::new("move_files");
+    h.num(plan.moves.len() as u64);
+    for m in &plan.moves {
+        h.str(&m.from).str(&m.to).flag(m.is_dir).num(m.bytes);
+    }
+    for k in &plan.skipped {
+        h.str(&k.path).str(&k.reason);
+    }
+    h.finish()
 }
 
 /// Hash of a `trash_delete` as previewed: the paths and what the preview found there.
@@ -178,8 +192,9 @@ impl McpServer {
         );
         if self.allow_writes {
             instructions.push_str(
-                " trash_delete and relocate change files: they return a preview and a token; \
-                 call again with confirm set to the token to act. Deletes go to the trash and can be undone.",
+                " trash_delete, relocate and move_files change files: they return a preview and a token; \
+                 call again with confirm set to the token to act. Deletes go to the trash; every action can be undone \
+                 with `ds undo`. To tidy a folder, call organize_suggest, adjust the moves, then pass them to move_files.",
             );
         }
         json!({
@@ -233,7 +248,7 @@ impl McpServer {
             }),
             json!({
                 "name": "diff",
-                "description": "Which folders grew, shrank, appeared or vanished since a point in time (needs the background service's history).",
+                "description": "Which folders grew, shrank, appeared or vanished since a point in time (from history snapshots; with none old enough, an estimate from file times, marked estimated).",
                 "inputSchema": {"type": "object", "properties": {
                     "since": {"type": "string", "description": "7d, 12h, 2w, 3mo, 2025-01-31, yesterday"},
                     "until": {"type": "string"},
@@ -310,8 +325,31 @@ impl McpServer {
                 }},
                 "annotations": ro,
             }),
+            json!({
+                "name": "organize_suggest",
+                "description": "Propose moves that sort the files directly inside a folder into subfolders: by type (Images, Documents, Archives, Installers, ...), ext, year or month. Changes nothing. Returns the moves as `from<TAB>to` lines and as a JSON list you can edit and pass to move_files.",
+                "inputSchema": {"type": "object", "properties": {
+                    "dir": {"type": "string", "description": "folder to sort"},
+                    "by": {"type": "string", "enum": ["type", "ext", "year", "month"]},
+                    "into": {"type": "string", "description": "put the subfolders here instead of inside dir"},
+                    "format": fmt_prop,
+                }, "required": ["dir", "by"]},
+                "annotations": ro,
+            }),
         ];
         if self.allow_writes {
+            tools.push(json!({
+                "name": "move_files",
+                "description": "Move or rename files and folders in one batch on the same drive (instant renames; missing folders are created). Each move gives the full new path. Call without confirm for a checked preview and a token; call again with the same moves and confirm=<token> to do it. The batch is one action: `ds undo <id>` puts everything back.",
+                "inputSchema": {"type": "object", "properties": {
+                    "moves": {"type": "array", "items": {"type": "object", "properties": {
+                        "from": {"type": "string"},
+                        "to": {"type": "string", "description": "full new path, not the folder it goes into"},
+                    }, "required": ["from", "to"]}},
+                    "confirm": {"type": "string", "description": "token from the preview"},
+                }, "required": ["moves"]},
+                "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
+            }));
             tools.push(json!({
                 "name": "trash_delete",
                 "description": "Move files or folders to the trash (undoable with `ds undo`). Call without confirm to get a preview and a token; call again with the same paths and confirm=<token> to do it.",
@@ -356,9 +394,11 @@ impl McpServer {
             "disks" => self.t_disks(args),
             "disk_health" => self.t_disk_health(args),
             "raid_status" => self.t_raid(args),
+            "organize_suggest" => self.t_organize_suggest(args),
             "trash_delete" if self.allow_writes => self.t_trash(args),
             "relocate" if self.allow_writes => self.t_relocate(args),
-            "trash_delete" | "relocate" => {
+            "move_files" if self.allow_writes => self.t_move_files(args),
+            "trash_delete" | "relocate" | "move_files" => {
                 return Err(ToolFail::Failed(
                     "write tools are disabled: set `allow_writes = true` under [mcp] in the Dirscape config file to enable them".into(),
                 ));
@@ -704,6 +744,63 @@ impl McpServer {
         }
     }
 
+    fn t_organize_suggest(&mut self, a: &Value) -> Result<String, String> {
+        let dir = abs_of(&req_str(a, "dir")?);
+        let rule: torganize::SortRule = req_str(a, "by")?.parse()?;
+        let into = opt_str(a, "into").map(|p| abs_of(&p));
+        let moves = torganize::suggest(&dir, rule, into.as_deref()).map_err(|e| e.to_string())?;
+        let plan = torganize::plan_moves(&moves);
+        if wants_json(a) {
+            return Ok(to_json(&plan));
+        }
+        let mut out = crate::cmd::tools::organize_preview(&plan, Some(&dir), true);
+        let list: Vec<Value> = plan.moves.iter().map(|m| json!({"from": m.from, "to": m.to})).collect();
+        out.push_str(&format!("moves for move_files: {}\n", Value::Array(list)));
+        Ok(out)
+    }
+
+    fn t_move_files(&mut self, a: &Value) -> Result<String, String> {
+        let raw = a.get("moves").ok_or("missing required argument 'moves' (a list of {from, to})")?;
+        let moves = crate::cmd::tools::parse_moves(&raw.to_string())?;
+        match opt_str(a, "confirm") {
+            None => {
+                let plan = torganize::plan_moves(&moves);
+                let mut out = format!("preview:\n{}", crate::cmd::tools::organize_preview(&plan, None, true));
+                if plan.moves.is_empty() {
+                    out.push_str("nothing can be moved; no token issued\n");
+                    return Ok(out);
+                }
+                let token = self.new_token(organize_hash(&plan), Pending::Organize)?;
+                out.push_str(&format!(
+                    "To proceed call move_files again with the same moves and confirm=\"{token}\"\n"
+                ));
+                Ok(out)
+            }
+            Some(token) => {
+                let mut fresh = None;
+                self.pending.redeem_with(&token, |_| {
+                    let plan = torganize::plan_moves(&moves);
+                    let h = organize_hash(&plan);
+                    fresh = Some(plan);
+                    Ok(h)
+                })?;
+                let plan = fresh.ok_or_else(|| "internal error: no plan".to_string())?;
+                let log = crate::cmd::dir_log().map_err(|e| e.message())?;
+                let rec = torganize::execute_plan(&plan, &log, ActionSource::Mcp).map_err(|e| e.to_string())?;
+                let moved = match &rec.kind {
+                    dirscape_tools::actionlog::ActionKind::Organize { moves, .. } => moves.len(),
+                    _ => 0,
+                };
+                let mut out = String::new();
+                for k in rec.skipped.iter().skip(plan.skipped.len()) {
+                    out.push_str(&format!("skipped\t{}\t{}\n", k.path, k.reason));
+                }
+                out.push_str(&format!("moved {moved} item(s); undo with: ds undo {}\n", rec.id));
+                Ok(out)
+            }
+        }
+    }
+
     fn t_relocate(&mut self, a: &Value) -> Result<String, String> {
         let from = abs_of(&req_str(a, "from")?);
         let to = abs_of(&req_str(a, "to")?);
@@ -867,10 +964,11 @@ mod tests {
         let off = server(false).tool_names();
         assert_eq!(
             off,
-            ["search", "top", "diff", "dupes", "cleanup_findings", "live_feed_snapshot", "disks", "disk_health", "raid_status"]
+            ["search", "top", "diff", "dupes", "cleanup_findings", "live_feed_snapshot", "disks", "disk_health", "raid_status", "organize_suggest"]
         );
         let on = server(true).tool_names();
         assert!(on.contains(&"trash_delete".to_string()) && on.contains(&"relocate".to_string()));
+        assert!(on.contains(&"move_files".to_string()));
         // Calling a disabled write tool explains how to enable it and changes nothing.
         let mut s = server(false);
         let r = call(

@@ -247,9 +247,15 @@ fn delete_without_yes_and_without_a_terminal_is_refused() {
 }
 
 #[test]
-fn diff_without_history_is_unsupported_not_a_crash() {
+fn diff_without_history_is_estimated_from_file_times() {
     let e = Env::new();
-    let o = e.run(&["--json", "diff", "--since", "7d", &root_arg(&e)]);
+    let v = e.json(&["--json", "diff", "--since", "7d", &root_arg(&e)]);
+    assert_eq!(v["estimated"], true, "{v}");
+    // Every file in the fresh test tree was just written, so the root grew by all of it.
+    assert!(v["net_logical"].as_i64().unwrap() > 0, "{v}");
+    assert!(!v["entries"].as_array().unwrap().is_empty(), "{v}");
+    // A range that ends in the past still needs real history.
+    let o = e.run(&["--json", "diff", "--since", "7d", "--until", "1d", &root_arg(&e)]);
     assert!(matches!(o.status.code(), Some(6) | Some(4)), "{:?} {}", o.status, String::from_utf8_lossy(&o.stderr));
 }
 
@@ -359,6 +365,61 @@ fn mcp_write_tools_appear_only_when_the_config_allows_them() {
     let text = r["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string();
     assert!(text.contains("confirm"), "preview should ask for a token: {r}");
     assert!(victim.exists());
+
+    // An agent tidies a folder: suggest, preview with a token, confirm, then undo restores it.
+    let inbox = e.root().join("inbox");
+    std::fs::create_dir_all(&inbox).unwrap();
+    std::fs::write(inbox.join("pic.png"), b"png").unwrap();
+    std::fs::write(inbox.join("doc.pdf"), b"pdf").unwrap();
+    let tool = |m: &mut Mcp, id: u64, name: &str, args: serde_json::Value| -> String {
+        let req = serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": args}});
+        let r = m.call(&req.to_string());
+        assert_ne!(r["result"]["isError"], true, "{name}: {r}");
+        r["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string()
+    };
+    let s = tool(&mut m, 4, "organize_suggest", serde_json::json!({"dir": inbox.to_string_lossy(), "by": "type"}));
+    let list = s.lines().find_map(|l| l.strip_prefix("moves for move_files: ")).expect("a JSON move list");
+    let moves: serde_json::Value = serde_json::from_str(list).unwrap();
+    assert_eq!(moves.as_array().unwrap().len(), 2, "{s}");
+    let p = tool(&mut m, 5, "move_files", serde_json::json!({"moves": moves}));
+    let token = p.split("confirm=\"").nth(1).and_then(|t| t.split('"').next()).expect("a token").to_string();
+    assert!(inbox.join("pic.png").exists(), "a preview moves nothing");
+    let done = tool(&mut m, 6, "move_files", serde_json::json!({"moves": moves, "confirm": token}));
+    assert!(inbox.join("Images/pic.png").exists() && inbox.join("Documents/doc.pdf").exists(), "{done}");
+    let id = done.split("ds undo ").nth(1).unwrap().trim().to_string();
+    let o = e.run(&["undo", &id]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(inbox.join("pic.png").exists() && inbox.join("doc.pdf").exists());
+    assert!(!inbox.join("Images").exists() && !inbox.join("Documents").exists(), "created folders removed");
+}
+
+#[test]
+fn organize_previews_by_default_and_applies_with_a_plan_file() {
+    let e = Env::new();
+    let dir = e.root().join("sorted");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.txt"), b"a").unwrap();
+    let v = e.json(&["--json", "organize", "--by", "ext", &dir.to_string_lossy()]);
+    assert_eq!(v["applied"], false, "{v}");
+    assert_eq!(v["plan"]["moves"].as_array().unwrap().len(), 1, "{v}");
+    assert!(dir.join("a.txt").exists());
+    // A plan file as an agent would write it, with one bad move that is skipped.
+    let plan = dir.join("plan.json");
+    let to = dir.join("renamed").join("b.txt");
+    std::fs::write(
+        &plan,
+        serde_json::json!([
+            {"from": dir.join("a.txt").to_string_lossy(), "to": to.to_string_lossy()},
+            {"from": dir.join("missing").to_string_lossy(), "to": dir.join("x").to_string_lossy()},
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    let v = e.json(&["--json", "organize", "--plan", &plan.to_string_lossy(), "--apply", "--yes"]);
+    assert_eq!(v["applied"], true, "{v}");
+    assert_eq!(v["moved"], 1, "{v}");
+    assert_eq!(v["plan"]["skipped"].as_array().unwrap().len(), 1, "{v}");
+    assert!(to.exists() && !dir.join("a.txt").exists());
 }
 
 // ---- paging, fields, disks and agent integration ---------------------------------------------

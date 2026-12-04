@@ -28,6 +28,7 @@
 
 pub mod changelog;
 pub mod diff;
+pub mod estimate;
 pub mod live;
 pub mod records;
 pub mod source;

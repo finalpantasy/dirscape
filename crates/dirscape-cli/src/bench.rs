@@ -552,12 +552,17 @@ fn bench_wiztree(root: &Path, note: &dyn Fn(&str)) -> CompetitorResult {
         return CompetitorResult::skipped(name, "WizTree64.exe not found");
     };
     note("bench: WizTree");
+    #[cfg(windows)]
+    let elevated = dirscape_disk::windows::WindowsBackend::is_elevated();
+    #[cfg(not(windows))]
+    let elevated = false;
     let csv = std::env::temp_dir().join(format!("dirscape-bench-{}-wiztree.csv", std::process::id()));
     let mut best: Option<Measured> = None;
     for _ in 0..COLD_RUNS {
         let mut cmd = Command::new(&exe);
-        // /admin=0: never trigger a UAC prompt, so WizTree uses its normal (non-MFT) scan here.
-        cmd.arg(root).arg(format!("/export={}", csv.display())).arg("/admin=0");
+        // Elevated: /admin=1 lets WizTree read the MFT like Dirscape does (no prompt, the
+        // rights are already there). Otherwise /admin=0 so it never triggers a UAC prompt.
+        cmd.arg(root).arg(format!("/export={}", csv.display())).arg(if elevated { "/admin=1" } else { "/admin=0" });
         match run_measured(&mut cmd, TOOL_TIMEOUT, 0) {
             Ok(m) if m.status.is_some() && !m.timed_out => {
                 if best.as_ref().is_none_or(|b| m.wall < b.wall) {
@@ -582,11 +587,15 @@ fn bench_wiztree(root: &Path, note: &dyn Fn(&str)) -> CompetitorResult {
         name: name.into(),
         status: if wrote > 0 { "ok".into() } else { "failed".into() },
         note: if wrote > 0 {
+            if elevated {
+            "scan plus CSV export, elevated (MFT fast path, /admin=1); GUI process memory not captured".into()
+        } else {
             "scan plus CSV export, run without admin rights (no MFT fast path); GUI process memory not captured".into()
+        }
         } else {
             "ran but wrote no export file".into()
         },
-        command: format!("{} <root> /export=<csv> /admin=0", exe.display()),
+        command: format!("{} <root> /export=<csv> /admin={}", exe.display(), u8::from(elevated)),
         cold_scan_ms: Some(b.wall.as_secs_f64() * 1000.0),
         search_p50_ms: None,
         search_p99_ms: None,

@@ -310,6 +310,7 @@ impl HistoryStore {
             net_logical: net_l.clamp(i64::MIN as i128, i64::MAX as i128) as i64,
             net_allocated: net_a.clamp(i64::MIN as i128, i64::MAX as i128) as i64,
             truncated,
+            estimated: false,
         })
     }
 

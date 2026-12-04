@@ -5,6 +5,7 @@ use dirscape_proto::{CleanupFinding, StatusResponse};
 use dirscape_sys::compression::CompressionMethod;
 use dirscape_tools::actionlog::ActionRecord;
 use dirscape_tools::delete::DeleteOutcome;
+use dirscape_tools::organize::OrganizePlan;
 use dirscape_tools::relocate::{RelocateOutcome, RelocatePlan};
 use serde::{Deserialize, Serialize};
 
@@ -106,4 +107,16 @@ pub struct DiskActionOutput {
     pub executed: bool,
     #[serde(default)]
     pub report: Option<dirscape_disk::ExecutionReport>,
+}
+
+/// `ds organize --json`: the checked plan, and the logged action once applied.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct OrganizeOutput {
+    pub plan: OrganizePlan,
+    pub applied: bool,
+    /// The action id to pass to `ds undo`.
+    #[serde(default)]
+    pub action_id: Option<String>,
+    #[serde(default)]
+    pub moved: usize,
 }

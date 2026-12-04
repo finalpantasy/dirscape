@@ -296,6 +296,7 @@ mod tests {
                 net_logical: -5,
                 net_allocated: 7,
                 truncated: false,
+                estimated: false,
             }),
             Response::Timeline(TimelineResponse {
                 path: "/".into(),

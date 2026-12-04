@@ -3,7 +3,8 @@
 //! The hook is a Claude Code `PreToolUse` handler: it reads the hook JSON on stdin, may print one
 //! tip that points at `ds`, never blocks, and always exits 0.
 //!
-//! The installer writes only under the user's home folder (`~/.claude`, `~/.agents`, `~/.codex`),
+//! The installer writes only under the user's home folder (`~/.claude`, `~/.agents`, `~/.codex`,
+//! `~/.gemini/config`),
 //! shows every change first (a line diff for files that already exist), asks y/N unless `--yes`,
 //! and saves a `.dirscape-bak` copy of any existing file it edits. It never touches
 //! `~/.claude.json`: for the Claude Code MCP entry it prints the `claude mcp add` command.
@@ -102,8 +103,30 @@ fn read_optional(p: &Path) -> CliResult<Option<String>> {
     }
 }
 
+/// Which agents to install for.
+#[derive(Clone, Copy, Debug)]
+pub struct Targets {
+    pub claude: bool,
+    pub codex: bool,
+    pub antigravity: bool,
+}
+
+impl Targets {
+    pub const ALL: Targets = Targets { claude: true, codex: true, antigravity: true };
+
+    /// The flags given, or every agent when none was named.
+    fn from_args(a: &AgentInstallArgs) -> Targets {
+        if a.claude || a.codex || a.antigravity {
+            Targets { claude: a.claude, codex: a.codex, antigravity: a.antigravity }
+        } else {
+            Targets::ALL
+        }
+    }
+}
+
 /// What installing for these agents would change under `home`.
-pub fn plan_install(home: &Path, claude: bool, codex: bool) -> CliResult<Vec<Change>> {
+pub fn plan_install(home: &Path, t: Targets) -> CliResult<Vec<Change>> {
+    let Targets { claude, codex, antigravity } = t;
     let mut v = Vec::new();
     if claude {
         let skill = home.join(".claude").join("skills").join("dirscape").join("SKILL.md");
@@ -121,7 +144,37 @@ pub fn plan_install(home: &Path, claude: bool, codex: bool) -> CliResult<Vec<Cha
         let new = merge_codex(old.as_deref(), &cfg)?;
         v.push(Change { path: cfg, old, new, what: "Codex MCP server" });
     }
+    if antigravity {
+        let gem = home.join(".gemini").join("config");
+        let skill = gem.join("skills").join("dirscape").join("SKILL.md");
+        v.push(Change { old: read_optional(&skill)?, path: skill, new: SKILL.to_string(), what: "Antigravity skill" });
+        let cfg = gem.join("mcp_config.json");
+        let old = read_optional(&cfg)?;
+        let new = merge_antigravity(old.as_deref(), &cfg)?;
+        v.push(Change { path: cfg, old, new, what: "Antigravity MCP server" });
+    }
     Ok(v)
+}
+
+/// `mcp_config.json` with `mcpServers.dirscape` added. Other servers and keys are kept (key
+/// order included); an existing `dirscape` entry is left alone.
+fn merge_antigravity(old: Option<&str>, path: &Path) -> CliResult<String> {
+    let mut root: Value = match old {
+        Some(text) if !text.trim().is_empty() => serde_json::from_str(text).map_err(|e| {
+            CliError::Refused(format!("{} is not valid JSON ({e}); fix it by hand, nothing was changed", path.display()))
+        })?,
+        _ => json!({}),
+    };
+    let bad = || CliError::Refused(format!("{} has an unexpected shape under \"mcpServers\"; edit it by hand", path.display()));
+    let servers = root.as_object_mut().ok_or_else(bad)?.entry("mcpServers").or_insert_with(|| json!({}));
+    let servers = servers.as_object_mut().ok_or_else(bad)?;
+    if servers.contains_key("dirscape") {
+        return Ok(old.unwrap_or_default().to_string());
+    }
+    servers.insert("dirscape".into(), json!({ "command": "ds", "args": ["mcp"], "disabled": false }));
+    let mut text = serde_json::to_string_pretty(&root).map_err(|e| CliError::Other(e.to_string()))?;
+    text.push('\n');
+    Ok(text)
 }
 
 fn has_hook(entries: &[Value]) -> bool {
@@ -281,19 +334,21 @@ fn write_change(c: &Change) -> CliResult<()> {
 }
 
 fn install(g: &Global, a: AgentInstallArgs) -> CliResult<()> {
-    let claude = a.claude || !a.codex;
-    let codex = a.codex || !a.claude;
+    let t = Targets::from_args(&a);
     let home = home_dir()?;
-    let changes = plan_install(&home, claude, codex)?;
+    let changes = plan_install(&home, t)?;
     let todo: Vec<&Change> = changes.iter().filter(|c| c.action() != Action::Unchanged).collect();
 
     let mut next = Vec::new();
-    if claude {
+    if t.claude {
         next.push("Claude Code MCP server (read-only tools): claude mcp add dirscape -- ds mcp".to_string());
         next.push("Start a new Claude Code session to load the skill and the hook.".to_string());
     }
-    if codex {
+    if t.codex {
         next.push("Restart Codex to load the skill and the MCP server.".to_string());
+    }
+    if t.antigravity {
+        next.push("Restart Antigravity (or refresh Manage MCP Servers) to load the skill and the MCP server.".to_string());
     }
 
     if !g.json {
@@ -379,6 +434,26 @@ mod tests {
     }
 
     #[test]
+    fn antigravity_entry_is_added_once_and_other_servers_survive() {
+        let p = Path::new("mcp_config.json");
+        let old = r#"{"mcpServers":{"gaw":{"command":"gaw","args":["mcp"],"disabled":false,"env":{"A":"1"}}},"other":true}"#;
+        let new = merge_antigravity(Some(old), p).unwrap();
+        let v: Value = serde_json::from_str(&new).unwrap();
+        assert_eq!(v["mcpServers"]["gaw"]["env"]["A"], "1");
+        assert_eq!(v["other"], true);
+        assert_eq!(v["mcpServers"]["dirscape"]["command"], "ds");
+        assert_eq!(v["mcpServers"]["dirscape"]["args"][0], "mcp");
+        assert_eq!(v["mcpServers"]["dirscape"]["disabled"], false);
+        // Key order kept: the existing server stays first.
+        assert!(new.find("\"gaw\"").unwrap() < new.find("\"dirscape\"").unwrap());
+        assert_eq!(merge_antigravity(Some(&new), p).unwrap(), new);
+        let fresh: Value = serde_json::from_str(&merge_antigravity(None, p).unwrap()).unwrap();
+        assert_eq!(fresh["mcpServers"]["dirscape"]["command"], "ds");
+        assert_eq!(merge_antigravity(Some("{ bad"), p).unwrap_err().exit_code(), 5);
+        assert_eq!(merge_antigravity(Some(r#"{"mcpServers":[]}"#), p).unwrap_err().exit_code(), 5);
+    }
+
+    #[test]
     fn diff_marks_added_and_removed_lines() {
         let d = line_diff("a\nb\nc\n", "a\nB\nc\nd\n");
         assert!(d.contains("- b") && d.contains("+ B") && d.contains("+ d"), "{d}");
@@ -389,8 +464,8 @@ mod tests {
     #[test]
     fn plan_for_a_temp_home_writes_nothing_until_asked() {
         let home = tempfile::tempdir().unwrap();
-        let changes = plan_install(home.path(), true, true).unwrap();
-        assert_eq!(changes.len(), 4);
+        let changes = plan_install(home.path(), Targets::ALL).unwrap();
+        assert_eq!(changes.len(), 6);
         assert!(changes.iter().all(|c| c.action() == Action::Create));
         assert!(!home.path().join(".claude").exists());
         for c in &changes {
@@ -398,7 +473,8 @@ mod tests {
         }
         assert!(home.path().join(".claude/skills/dirscape/SKILL.md").exists());
         assert!(home.path().join(".agents/skills/dirscape/SKILL.md").exists());
-        let second = plan_install(home.path(), true, true).unwrap();
+        assert!(home.path().join(".gemini/config/skills/dirscape/SKILL.md").exists());
+        let second = plan_install(home.path(), Targets::ALL).unwrap();
         assert!(second.iter().all(|c| c.action() == Action::Unchanged), "{:?}", second.iter().map(|c| c.action()).collect::<Vec<_>>());
     }
 }

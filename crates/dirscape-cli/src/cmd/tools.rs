@@ -10,7 +10,7 @@ use crate::{fmt, out, render};
 use dirscape_core::CancelToken;
 use dirscape_proto::*;
 use dirscape_sys::compression::AdviseOptions;
-use dirscape_tools::{ActionSource, compress as tcompress, delete, relocate as trelocate};
+use dirscape_tools::{ActionSource, compress as tcompress, delete, organize as torganize, relocate as trelocate};
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -395,4 +395,126 @@ pub fn undo(g: &Global, a: UndoArgs) -> CliResult<()> {
             Ok(())
         }
     }
+}
+
+// ---- organize ----------------------------------------------------------------------------
+
+/// Read a move list: `[{"from","to"}]` or `{"moves": [...]}`. Relative paths are taken from the
+/// current folder.
+pub fn parse_moves(text: &str) -> Result<Vec<torganize::Move>, String> {
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("plan is not JSON: {e}"))?;
+    let list = match &v {
+        serde_json::Value::Array(a) => a.clone(),
+        serde_json::Value::Object(o) => match o.get("moves") {
+            Some(serde_json::Value::Array(a)) => a.clone(),
+            _ => return Err("plan object needs a \"moves\" array".into()),
+        },
+        _ => return Err("plan must be a list of {\"from\", \"to\"} objects".into()),
+    };
+    list.iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let get = |k: &str| {
+                m.get(k)
+                    .and_then(|s| s.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| abs(std::path::Path::new(s)))
+                    .ok_or_else(|| format!("move {} has no \"{k}\" path", i + 1))
+            };
+            Ok(torganize::Move { from: get("from")?, to: get("to")? })
+        })
+        .collect()
+}
+
+/// Human/agent preview of a checked plan; `base` shortens paths.
+pub(crate) fn organize_preview(plan: &torganize::OrganizePlan, base: Option<&std::path::Path>, agent: bool) -> String {
+    let rel = |p: &str| fmt::relative_to(p, base);
+    let mut s = String::new();
+    if agent {
+        for m in &plan.moves {
+            s.push_str(&format!("{}\t{}\n", rel(&m.from), rel(&m.to)));
+        }
+        for k in &plan.skipped {
+            s.push_str(&format!("skip\t{}\t{}\n", rel(&k.path), k.reason));
+        }
+        s.push_str(&format!("{} moves, {} new folders, {} skipped\n", plan.moves.len(), plan.new_dirs.len(), plan.skipped.len()));
+        return s;
+    }
+    let rows: Vec<Vec<String>> = plan.moves.iter().map(|m| vec![rel(&m.from), "->".into(), rel(&m.to)]).collect();
+    s.push_str(&fmt::table(&["from", "", "to"], &[fmt::Align::Left, fmt::Align::Left, fmt::Align::Left], &rows));
+    if !plan.new_dirs.is_empty() {
+        let names: Vec<String> = plan.new_dirs.iter().map(|d| rel(d)).collect();
+        s.push_str(&format!("\nnew folders: {}\n", names.join(", ")));
+    }
+    if !plan.skipped.is_empty() {
+        s.push_str(&format!("\nskipped {}:\n", plan.skipped.len()));
+        for k in &plan.skipped {
+            s.push_str(&format!("  {}: {}\n", rel(&k.path), k.reason));
+        }
+    }
+    s.push_str(&format!("\n{} move(s), {}\n", plan.moves.len(), fmt::size(plan.bytes, false)));
+    s
+}
+
+pub fn organize(g: &Global, a: OrganizeArgs) -> CliResult<()> {
+    let (moves, base) = match (&a.plan, &a.by) {
+        (Some(file), _) => {
+            let text = if file.as_os_str() == "-" {
+                let mut t = String::new();
+                std::io::Read::read_to_string(&mut std::io::stdin().lock(), &mut t)?;
+                t
+            } else {
+                std::fs::read_to_string(file).map_err(|e| CliError::Io(format!("cannot read {}: {e}", file.display())))?
+            };
+            (parse_moves(&text).map_err(CliError::Usage)?, a.dir.as_deref().map(abs))
+        }
+        (None, Some(by)) => {
+            let dir = abs(a.dir.as_deref().unwrap_or(std::path::Path::new(".")));
+            let rule: torganize::SortRule = by.parse().map_err(CliError::Usage)?;
+            let into = a.into.as_deref().map(abs);
+            let moves = torganize::suggest(&dir, rule, into.as_deref())?;
+            (moves, Some(dir))
+        }
+        (None, None) => {
+            return Err(CliError::Usage(
+                "say how to organize: --by type|ext|year|month, or --plan <moves.json> (a list of {\"from\", \"to\"})".into(),
+            ));
+        }
+    };
+    let plan = torganize::plan_moves(&moves);
+    if !g.json {
+        out::emit(&organize_preview(&plan, base.as_deref(), g.agent));
+    }
+    if plan.moves.is_empty() {
+        if g.json {
+            out::json(&OrganizeOutput { plan, applied: false, action_id: None, moved: 0 });
+        } else if !g.quiet {
+            out::emitln("nothing to move");
+        }
+        return Ok(());
+    }
+    if !a.apply {
+        if g.json {
+            out::json(&OrganizeOutput { plan, applied: false, action_id: None, moved: 0 });
+        } else if !g.quiet {
+            out::emitln("preview only: add --apply to move them (undo afterwards with `ds undo <id>`)");
+        }
+        return Ok(());
+    }
+    confirm(&format!("Move {} item(s)?", plan.moves.len()), a.yes)?;
+    let log = dir_log()?;
+    let rec = torganize::execute_plan(&plan, &log, ActionSource::Cli)?;
+    let moved = match &rec.kind {
+        dirscape_tools::actionlog::ActionKind::Organize { moves, .. } => moves.len(),
+        _ => 0,
+    };
+    if g.json {
+        out::json(&OrganizeOutput { plan, applied: true, action_id: Some(rec.id.clone()), moved });
+    } else {
+        for k in rec.skipped.iter().skip(plan.skipped.len()) {
+            out::emitln(&format!("skipped {}: {}", k.path, k.reason));
+        }
+        out::emitln(&format!("moved {moved} item(s); undo with: ds undo {}", rec.id));
+    }
+    Ok(())
 }

@@ -574,13 +574,20 @@ impl Engine {
     }
 
     fn diff(&self, req: DiffRequest) -> Result<DiffResponse, ErrorBody> {
-        let h = self
-            .sh
-            .history
-            .as_ref()
-            .ok_or_else(|| ErrorBody::new(ErrorCode::Unsupported, "history is disabled"))?;
         let snap = self.snapshot(None)?;
-        h.diff(&snap.indexes(), &req, now_micros()).map_err(history_error)
+        let now = now_micros();
+        // With no snapshot old enough (or history off), a diff up to now is estimated from the
+        // modification times in the live index; the response is marked `estimated`.
+        let live_end = matches!(req.until, TimePoint::Now);
+        let estimate = || dirscape_history::estimate::diff_from_mtimes(&snap.indexes(), &req, now);
+        match self.sh.history.as_ref() {
+            None if live_end => Ok(estimate()),
+            None => Err(ErrorBody::new(ErrorCode::Unsupported, "history is disabled")),
+            Some(h) => match h.diff(&snap.indexes(), &req, now) {
+                Err(HistoryError::NoSnapshot(_)) if live_end => Ok(estimate()),
+                r => r.map_err(history_error),
+            },
+        }
     }
 
     fn timeline(&self, req: TimelineRequest) -> Result<TimelineResponse, ErrorBody> {
@@ -820,4 +827,17 @@ fn root_tag(root: &Path) -> u32 {
         h = h.wrapping_mul(0x0100_0193);
     }
     h
+}
+
+/// The outermost folder at or above `path` that already has a saved in-process (fallback)
+/// index, so a command about a subfolder refreshes that index instead of starting another.
+pub fn saved_fallback_root(dirs: &DataDirs, path: &Path) -> Option<PathBuf> {
+    let index_dir = dirs.index_dir(IndexRole::Fallback);
+    path.ancestors()
+        .filter(|dir| {
+            let key = format!("{}-{:08x}", dirscape_scan::probe(dir).volume_key, root_tag(dir));
+            dirscape_core::IndexStore::index_path(&index_dir, &key).is_file()
+        })
+        .last()
+        .map(Path::to_path_buf)
 }

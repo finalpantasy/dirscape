@@ -10,6 +10,8 @@ or `rg --files` over big folders. It answers from an index in milliseconds.
 - Find by name: `ds search <name> --files --agent`. Filters: `ext:log size:>100mb modified:<7d`.
 - What grew: `ds diff --since 7d <path> --agent`. Duplicates: `ds dupes <path> --agent`.
 - Disks and health (read-only): `ds disks --agent`, `ds disk <id> --agent`.
+- Moving many files: `ds organize <dir> --by type --agent` or `ds organize --plan moves.json --agent`
+  previews; add `--apply --yes` only after the user agrees. `ds undo <id>` reverses the batch.
 - Content search (text inside files) stays with `rg`. Do not run disk write tools
   (partition, format, RAID, erase) yourself; ask the user.
 - Full guide: the `dirscape` skill (`~/.agents/skills/dirscape/SKILL.md`).

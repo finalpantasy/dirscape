@@ -44,6 +44,15 @@ plus a fast CLI and an MCP server for AI coding agents. Written in Rust.
 
 ## Install
 
+### Package managers
+
+| Tool | Command | Installs |
+|---|---|---|
+| Scoop (Windows) | `scoop install https://raw.githubusercontent.com/finalpantasy/dirscape/main/packaging/scoop/dirscape.json` | all four programs, Start menu entry |
+| winget (Windows) | `winget install finalpantasy.Dirscape` | all four programs (works once the package is accepted into winget) |
+| Homebrew (macOS, Linux) | `brew tap finalpantasy/dirscape https://github.com/finalpantasy/dirscape` then `brew install dirscape` | all four programs, no quarantine step |
+| Cargo (any system) | `cargo install --git https://github.com/finalpantasy/dirscape --locked dirscape-cli` | `ds` and `dirscape` only, built from source |
+
 ### Download a release
 
 Grab the archive for your system from [Releases](https://github.com/finalpantasy/dirscape/releases).
@@ -158,9 +167,10 @@ ds top ~/dev                            # biggest files and folders
 ds tree ~/dev --depth 2                 # folder tree with sizes
 ds clean ~/dev                          # reclaimable build output and caches
 ds dupes ~/Downloads                    # duplicate files
-ds diff --since 7d                      # what grew or appeared (needs the service's history)
+ds diff --since 7d                      # what grew or appeared (estimated from file times until history exists)
 ds watch                                # live feed of file writes
 ds relocate ~/big-folder /mnt/data      # move a folder to another drive, leave a link behind
+ds organize ~/Downloads --by type       # preview sorting into Images, Documents, ...; --apply to move
 ds undo                                 # list logged actions and undo one
 ```
 
@@ -188,7 +198,7 @@ Terms separated by spaces mean AND, `|` means OR, `!` means NOT, parentheses gro
 
 Full reference: [`docs/cli.md`](docs/cli.md#query-language).
 
-## AI coding agents: Claude Code, Codex, MCP
+## AI coding agents: Claude Code, Codex, Antigravity, MCP
 
 Agents tend to answer file questions with `find`, `ls -R`, `du` or `Get-ChildItem -Recurse`. Those
 walk the disk and print long, absolute paths. Dirscape answers from the index in compact form.
@@ -197,16 +207,21 @@ walk the disk and print long, absolute paths. Dirscape answers from the index in
 
 - `--agent` (alias `--compact`): tab-separated rows, relative paths, 20 rows by default and a
   footer that says how to get the next page.
-- `ds mcp`: an MCP server on stdio with 9 read-only tools: `search`, `top`, `diff`, `dupes`,
-  `cleanup_findings`, `live_feed_snapshot`, `disks`, `disk_health` and `raid_status`. No MCP tool can
-  change a disk.
-- `ds agent install --claude --codex`: installs a skill for Claude Code and Codex, a Claude Code
-  hook, and the Codex MCP entry. It shows every change first, backs up files it replaces, and asks
-  before writing.
+- `ds mcp`: an MCP server on stdio with 10 read-only tools: `search`, `top`, `diff`, `dupes`,
+  `cleanup_findings`, `live_feed_snapshot`, `disks`, `disk_health`, `raid_status` and
+  `organize_suggest`. No MCP tool can change a disk.
+- File moves for agents: with `allow_writes = true` under `[mcp]` in the config file, `move_files`,
+  `trash_delete` and `relocate` appear. Each one previews first and acts only when called again
+  with the single-use token from the preview. An agent can find files with `search`, propose a
+  layout, show you the plan, and move everything in one call; `ds undo` puts it all back.
+- `ds agent install`: installs the skill for Claude Code, Codex and Google Antigravity, the Claude
+  Code hook, and the Codex and Antigravity MCP entries (`--claude`, `--codex`, `--antigravity` pick
+  one). It shows every change first, backs up files it replaces, and asks before writing.
 - `ds agent hook`: a Claude Code PreToolUse hook. When an agent is about to run a recursive `find`,
   it suggests the matching `ds` command. It never blocks.
 
-Manual setup: copy `integrations/skills/dirscape/` into `~/.claude/skills/` or `~/.agents/skills/`,
+Manual setup: copy `integrations/skills/dirscape/` into `~/.claude/skills/`, `~/.agents/skills/` or
+`~/.gemini/config/skills/`,
 load `integrations/claude-plugin` as a Claude Code plugin, or run `claude mcp add dirscape -- ds mcp`.
 
 **Token savings, measured** with `ds bench --agent` on the same questions answered both ways:
