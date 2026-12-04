@@ -25,7 +25,7 @@ pub use change::{
 pub use entry::{Entry, FsKind, IndexMeta, VolumeInfo};
 pub use error::{Error, Result};
 pub use ids::{EntryFlags, EntryId, FileId, VolumeId};
-pub use index::{ApplyOutcome, ApplySummary, Index, IndexBuilder, MemoryUsage, Totals};
+pub use index::{ApplyOutcome, ApplySummary, Index, IndexBuilder, MemoryUsage, Totals, stored_time};
 pub use query::{
     Expr, KindFilter, MatchMode, NumRange, ParseError, Predicate, Query, TextMatch, TimeRange,
     TimeSpec, parse,

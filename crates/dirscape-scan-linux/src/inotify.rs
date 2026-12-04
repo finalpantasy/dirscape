@@ -449,7 +449,8 @@ impl ChangeFeed for InotifyFeed {
             } else {
                 self.w.watch_dir(&path, info.entry.modified);
             }
-            if info.entry.modified != e.modified {
+            // The index keeps whole seconds; compare at that precision or every directory relists.
+            if dirscape_core::stored_time(info.entry.modified) != e.modified {
                 self.relist_against(index, id, &path, &mut pending);
             }
         }

@@ -3,7 +3,7 @@
 
 use crate::fsinfo::{join_raw, name_info};
 use crate::scanner::list_dir;
-use dirscape_core::{Entry, EntryFlags, FsChange, Locator, RescanReason};
+use dirscape_core::{Entry, EntryFlags, FsChange, Locator, RescanReason, stored_time};
 use std::path::{Path, PathBuf};
 
 /// Most entries one new-directory walk emits before it gives up and asks for a scoped rescan.
@@ -50,13 +50,32 @@ pub(crate) fn walk_new_tree(
     }
 }
 
-/// Entry and directory status are equal for index purposes (no need to re-emit).
+/// Entry and directory status are equal for index purposes (no need to re-emit). Times compare
+/// at the precision the index keeps (`stored_time`), since one side usually comes from it.
 pub(crate) fn same_entry(a: &Entry, b: &Entry) -> bool {
     let mask = !EntryFlags::DELETED;
     a.logical == b.logical
         && a.allocated == b.allocated
-        && a.modified == b.modified
+        && stored_time(a.modified) == stored_time(b.modified)
         && a.file_id == b.file_id
         && a.nlink == b.nlink
         && (a.flags & mask) == (b.flags & mask)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fresh_stat_matches_the_same_entry_read_back_from_the_index() {
+        // statx gives microseconds; the index keeps whole seconds.
+        let mut fresh = Entry::dir();
+        fresh.modified = 1_764_000_000_123_456;
+        let mut stored = fresh;
+        stored.modified = stored_time(fresh.modified);
+        assert_ne!(stored.modified, fresh.modified);
+        assert!(same_entry(&stored, &fresh));
+        stored.modified += 1_000_000;
+        assert!(!same_entry(&stored, &fresh));
+    }
 }
